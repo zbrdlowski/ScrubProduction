@@ -517,8 +517,19 @@
 /* Manual transfer controls share the existing compact Actions column. */
 .pb-manual-badge{display:inline-block;margin-left:5px;color:#f4d36b;font-size:.7rem}
 .pb-transfer-manual-edit{margin:3px}
-#pb-manual-transfer-modal .modal-body{max-height:72vh;overflow-y:auto}
-#pb-manual-transfer-modal .select2-container{max-width:100%}
-#pb-manual-transfer-modal .select2-selection--single{background:#343a40;border-color:#66717c;height:38px;padding:0}
-#pb-manual-transfer-modal .select2-selection__rendered{color:#edf2f6;line-height:36px;padding-left:12px}
-#pb-manual-transfer-modal .select2-selection__arrow{height:36px}
+#pb-manual-category-picker .pb-model-tree {
+  height: clamp(6rem, calc(100dvh - 29rem), 18rem);
+  min-height: 0;
+}
+@media (max-width: 767.98px) {
+  #pb-manual-category-picker .pb-model-tree {
+    height: clamp(6rem, calc(100dvh - 40rem), 18rem);
+  }
+}
+/* On short screens, let the dialog provide the only scroll area. */
+@media (max-height: 575px), (max-width: 767.98px) and (max-height: 740px) {
+  #pb-manual-category-picker .pb-model-tree {
+    height: auto;
+    overflow: visible;
+  }
+}
