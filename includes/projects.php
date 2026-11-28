@@ -685,6 +685,68 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     float: none;
   }
 
+  .project-status-filters {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .project-status-filter {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    padding: 5px 9px;
+    border: 1px solid #89918b;
+    border-radius: 4px;
+    background: #303638;
+    color: #ced4d2;
+    font-size: .78rem;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    user-select: none;
+  }
+
+  .project-status-filter input {
+    width: 14px;
+    height: 14px;
+    margin: 0;
+    accent-color: #f8f9fa;
+    cursor: pointer;
+  }
+
+  .project-status-filter:has(input:focus-visible) {
+    outline: 2px solid #c4edff;
+    outline-offset: 2px;
+  }
+
+  .project-status-filter:has(input:checked) {
+    color: #fff;
+    border-color: #d8d8c4;
+  }
+
+  .project-status-filter[data-filter-tone="all"]:has(input:checked) {
+    background: #40515e;
+  }
+
+  .project-status-filter[data-filter-tone="in_progress"]:has(input:checked) {
+    background: #315f8f;
+  }
+
+  .project-status-filter[data-filter-tone="stuck"]:has(input:checked) {
+    background: #813d43;
+  }
+
+  .project-status-filter[data-filter-tone="waiting"]:has(input:checked) {
+    background: #736632;
+  }
+
+  .project-status-filter[data-filter-tone="done"]:has(input:checked) {
+    background: #276342;
+  }
+
   @media (max-width: 575.98px) {
     .project-activity-item {
       grid-template-columns: 64px 32px minmax(0, 1fr);
@@ -2039,12 +2101,20 @@ if ($viewId > 0) {
       <div class="row mb-3">
         <div class="col-12 d-flex flex-wrap align-items-center" style="gap:8px;">
 
-          <div class="btn-group btn-group-sm" id="statusFilter">
-            <button class="btn btn-outline-secondary active" data-filter="all">All</button>
-            <button class="btn btn-outline-primary" data-filter="in_progress">In Progress</button>
-            <button class="btn btn-outline-danger" data-filter="stuck">Stuck</button>
-            <button class="btn btn-outline-secondary" data-filter="waiting">Waiting</button>
-            <button class="btn btn-outline-success" data-filter="done">Done</button>
+          <div class="project-status-filters" id="statusFilter" role="group" aria-label="Status filters">
+            <?php foreach ([
+              'all' => ['All', false],
+              'in_progress' => ['In Progress', true],
+              'stuck' => ['Stuck', true],
+              'waiting' => ['Waiting', true],
+              'done' => ['Done', false],
+            ] as $filter => [$label, $checked]): ?>
+              <label class="project-status-filter" data-filter-tone="<?= $filter ?>">
+                <input type="checkbox" role="switch" data-project-status-filter="<?= $filter ?>"
+                  <?= $checked ? 'checked' : '' ?> aria-label="<?= htmlspecialchars($label, ENT_QUOTES, 'UTF-8') ?>">
+                <span><?= htmlspecialchars($label, ENT_QUOTES, 'UTF-8') ?></span>
+              </label>
+            <?php endforeach; ?>
           </div>
 
           <select id="employeeFilter"
@@ -2438,22 +2508,17 @@ if ($viewId > 0) {
           $('#employeeFilter').val(savedFilters.employee);
         }
 
-        var $statusButton = $('#statusFilter .btn').filter(function () {
-          return $(this).data('filter') === savedFilters.status;
-        });
-        if ($statusButton.length) {
-          $('#statusFilter .btn').removeClass('active');
-          $statusButton.addClass('active');
-        }
       } catch (e) {
         // Keep the defaults if storage is unavailable or contains invalid JSON.
       }
     }
 
     // ── Filter buttons ──────────────────────────────────────────
-    $('#statusFilter .btn').on('click', function () {
-      $('#statusFilter .btn').removeClass('active');
-      $(this).addClass('active');
+    $('#statusFilter [data-project-status-filter]').on('change', function () {
+      var filter = $(this).data('project-status-filter');
+      if (filter !== 'all') {
+        $('#statusFilter [data-project-status-filter="all"]').prop('checked', false);
+      }
       filterProjects();
     });
 
@@ -2490,11 +2555,14 @@ if ($viewId > 0) {
     });
 
     function filterProjects() {
-      var filter = $('#statusFilter .btn.active').data('filter');
+      var showAll = $('#statusFilter [data-project-status-filter="all"]').prop('checked');
+      var selectedStatuses = $('#statusFilter [data-project-status-filter]:checked').not('[data-project-status-filter="all"]').map(function () {
+        return $(this).data('project-status-filter');
+      }).get();
       var employee = $('#employeeFilter').val() || 'all';
       var search = $('#projectSearch').val().toLowerCase();
       $('.project-row').each(function () {
-        var statusMatch = filter === 'all' || $(this).data('status') === filter;
+        var statusMatch = showAll || selectedStatuses.indexOf($(this).data('status')) !== -1;
         var employees = String($(this).data('employees') || '');
         var employeeMatch = employee === 'all' || employees.split(',').indexOf(employee) !== -1;
         var title = String($(this).data('title') || '');
@@ -2511,8 +2579,7 @@ if ($viewId > 0) {
 
       try {
         window.localStorage.setItem(projectFiltersStorageKey, JSON.stringify({
-          employee: employee,
-          status: filter
+          employee: employee
         }));
       } catch (e) {
         // Filtering still works when browser storage is unavailable.
