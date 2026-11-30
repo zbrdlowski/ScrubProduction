@@ -3243,6 +3243,7 @@ $(document).off('click.graphicsTransfer','.btn-transfer-graphics').on('click.gra
     return input.value!==input.defaultValue;
   });
   if(changed){showOrderActionToast('warning','Save your item changes and reopen the order detail before transferring.');return;}
+  if(!window.confirm('Create a record in Transfer D-base from this Graphics item?'))return;
   button.disabled=true;$state.text('Transferring…');
   $.ajax({url:'scripts/orders/transfer_graphics.php',method:'POST',dataType:'json',data:{item_id:button.dataset.itemId,order_id:button.dataset.orderId,csrf:button.dataset.csrf}})
     .done(response=>{

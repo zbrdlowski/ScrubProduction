@@ -1,3 +1,11 @@
+## Potvrdenie transferu z Orders (30. 11. 2026)
+
+Tlačidlo **Transfer** v detaile objednávky pred odoslaním zobrazí natívne JavaScript potvrdenie. Zrušenie nevytvorí záznam ani nezmení stav tlačidla. Kontrola neuložených zmien zostáva pred potvrdením. Pri opakovaní po chybe sa opäť vyžaduje potvrdenie.
+
+Nasadenie: nahrať iba scripts/orders/order_detail_actions.js (orders-transfer-confirmation.zip). Verzia skriptu sa načítava podľa filemtime; SQL zmena nie je potrebná. UI test orders_graphics_transfer_ui_test.js overuje zrušenie bez odoslania, potvrdenie, chybu aj opakovanie.
+
+Omylom vytvorený a nespracovaný transfer možno odstrániť z product_builder_transfers podľa jeho presného id, s podmienkami status = pending a product_id IS NULL. Transfer je samostatný záznam; pôvodná objednávka ani jej položka sa pri vytvorení nemenia. Po vymazaní a opätovnom otvorení detailu je Transfer znovu dostupný. Dokončený alebo už priradený transfer takto nemažte, pretože by sa stratila väzba na spracovaný produkt.
+
 ## Manuálne transfery (26. 11. 2026)
 
 V Transfer D-base môže každý prihlásený používateľ cez **Nový manuálny transfer / New manual transfer** uložiť grafiku bez objednávky. Modal obsahuje iba Product name, Order No. / SKU, Graphics design, Version a Category & compatibility. Názov sa po zmene dizajnu, verzie alebo kategórie automaticky skladá ako „Artlex ST For KTM EXC 2008-2011“, bez modelcode, a dá sa ručne upraviť. Pri otvorení existujúceho transferu sa jeho uložený názov zachová. Kategória môže zostať nezadaná a doplniť sa v Product Builderi. Návrhy dizajnov a verzií sa načítajú z číselníkov; uloženie transferu číselníky nemení. Staršie parametre, zdrojová referencia, URL, množstvo a poznámka sa pri oprave cez zjednodušený modal zachovajú. Nové transfery používajú množstvo 1 a prázdne doplnkové údaje.
