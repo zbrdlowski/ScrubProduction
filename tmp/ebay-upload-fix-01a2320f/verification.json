@@ -1,0 +1,16 @@
+{
+  "output": "F:\\www\\darkscrub\\outputs\\01a2320f-c7c0-75c2-bcd1-77a1d2224bdc\\G_Test00001_upload_test.xlsx",
+  "source_unchanged": true,
+  "changed_cells": [
+    "Listings!F5",
+    "Listings!K5",
+    "Listings!R5"
+  ],
+  "price": 159.99,
+  "price_type": "number",
+  "all_other_package_parts_identical": true,
+  "all_other_listing_xml_identical": true,
+  "zip_valid": true,
+  "xml_valid": true,
+  "output_sha256": "1222fc203c59ce43b49bf5f3210ffffdf8f7d4c3c88558ad4c7a18f0891c2f9a"
+}

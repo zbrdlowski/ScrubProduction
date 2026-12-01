@@ -196,6 +196,7 @@ function render_assigned_users_html(mysqli $conn, int $orderId, ?string $assigne
       );
 
       $roleClass = (strpos($role, 'PRIMARY_') === 0) ? 'assigned-primary' : 'assigned-collab';
+      $mineClass = $meUserId > 0 && (int) $a['id'] === $meUserId ? ' is-mine' : '';
       ?>
 
       <?php if ($photo !== ''): ?>
@@ -203,10 +204,10 @@ function render_assigned_users_html(mysqli $conn, int $orderId, ?string $assigne
 
           <?php if ($photo !== ''): ?>
             <img src="images/<?= htmlspecialchars($photo) ?>"
-              class="assigned-photo <?= htmlspecialchars($roleClass) ?>"
+              class="assigned-photo <?= htmlspecialchars($roleClass . $mineClass) ?>"
               title="<?= htmlspecialchars($name . ' — ' . $roleLabel) ?>">
           <?php else: ?>
-            <span class="assigned-avatar <?= htmlspecialchars($roleClass) ?>"
+            <span class="assigned-avatar <?= htmlspecialchars($roleClass . $mineClass) ?>"
               title="<?= htmlspecialchars($name . ' — ' . $roleLabel) ?>">
               <?= htmlspecialchars($initials ?: '?') ?>
             </span>
@@ -232,7 +233,7 @@ function render_assigned_users_html(mysqli $conn, int $orderId, ?string $assigne
 
         </span>
       <?php else: ?>
-        <span class="assigned-avatar <?= htmlspecialchars($roleClass) ?>"
+        <span class="assigned-avatar <?= htmlspecialchars($roleClass . $mineClass) ?>"
           title="<?= htmlspecialchars($name . ' — ' . $roleLabel) ?>">
           <?= htmlspecialchars($initials ?: '?') ?>
         </span>

@@ -1,0 +1,16 @@
+{
+  "output": "F:\\www\\darkscrub\\outputs\\01a2320f-c7c0-75c2-bcd1-77a1d2224bdc\\G_Test00001_upload_test_SK.xlsx",
+  "source_unchanged": true,
+  "changed_cells": [
+    "Listings!A4"
+  ],
+  "country": "SK",
+  "site": "eBayMotors",
+  "currency": "USD",
+  "earlier_fixes_preserved": true,
+  "return_profile_unchanged": true,
+  "all_other_xml_identical": true,
+  "zip_valid": true,
+  "xml_valid": true,
+  "sha256": "645371fabb67aa6a7ce9719ed8d1d3de2f700c0895aa4c3221ae2faef03ca140"
+}

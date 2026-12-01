@@ -2133,6 +2133,12 @@ $deptOptions = [
     border-color: rgba(255, 255, 255, .35);
   }
 
+  .assigned-photo.is-mine,
+  .assigned-avatar.is-mine {
+    border: 2px solid #35d07f;
+    box-shadow: 0 0 0 2px rgba(53, 208, 127, .18);
+  }
+
   .order-in-progress {
     background: rgba(23, 162, 184, 0.12) !important;
     box-shadow: inset 4px 0 0 #17a2b8;

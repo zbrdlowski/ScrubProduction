@@ -268,4 +268,4 @@ if (!function_exists('pb_h')) { function pb_h($value): string { return htmlspeci
 <script src="scripts/product_builder/owners.js?v=2"></script>
 <script defer src="plugins/select2/js/select2.full.min.js"></script>
 <?php if ($pbShowBuilder || $pbIsTransfers): ?><script src="scripts/product_builder/model_picker.js?v=2"></script><?php endif; ?>
-<?php if ($pbIsTransfers): ?><script src="scripts/product_builder/transfers.js?v=11"></script><?php else: ?><script src="scripts/product_builder/app.js?v=41"></script><?php endif; ?>
+<?php if ($pbIsTransfers): ?><script src="scripts/product_builder/transfers.js?v=11"></script><?php else: ?><script src="scripts/product_builder/app.js?v=42"></script><?php endif; ?>

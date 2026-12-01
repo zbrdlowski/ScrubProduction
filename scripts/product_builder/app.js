@@ -644,7 +644,7 @@ if(designForm){
 
 let boxes=[],boxLoadSeq=0,boxesReady=false,productWeightEdited=false;
 function prefillBoxWeight() {
-  if(product||productWeightEdited)return;
+  if(productWeightEdited)return;
   const box=boxes.find(row=>String(row.id)===el('pb-product-box').value),input=el('pb-product-weight');
   input.value=box?.weight_kg??'';input.setCustomValidity('');delete input.dataset.pbValidity;
 }
