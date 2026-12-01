@@ -533,3 +533,10 @@
     overflow: visible;
   }
 }
+
+/* Record owners share the name cell, keeping all table actions in view. */
+.pb-owned-product{display:flex;align-items:center;gap:6px}
+.pb-owned-product-text{flex:1;min-width:0;overflow-wrap:anywhere}
+.pb-owner-avatar{position:relative;display:inline-flex;flex:0 0 26px;align-items:center;justify-content:center;width:26px;height:26px;overflow:hidden;border:2px solid #17a2b8;border-radius:50%;background:#343a40;color:#fff;font-size:10px;font-weight:600;line-height:1;vertical-align:middle}
+.pb-owner-avatar img{display:block;width:100%;height:100%;border-radius:50%;object-fit:cover}
+.pb-owner-avatar [data-pb-owner-initials][hidden]{display:none}

@@ -676,8 +676,14 @@ foreach ($rows as $r) {
 <link rel="stylesheet" href="plugins/datatables-buttons/css/buttons.bootstrap4.min.css">
 <style>
   #vykazTable {
+    width: 100%;
     border-collapse: separate;
     border-spacing: 0;
+  }
+
+  .job-report-table-scroll {
+    width: 100%;
+    overflow-x: auto;
   }
 
   .job-report-date-picker {
@@ -710,6 +716,7 @@ foreach ($rows as $r) {
 
   #vykazTable thead th {
     padding-top: 14px !important;
+    padding-right: 30px !important;
     padding-bottom: 14px !important;
     white-space: nowrap;
     background-color: #161616;
@@ -833,6 +840,10 @@ foreach ($rows as $r) {
   }
 
   @media print {
+    .job-report-table-scroll {
+      overflow: visible;
+    }
+
     #vykazTable {
       width: 100% !important;
       font-size: 10px;
@@ -1129,14 +1140,16 @@ foreach ($rows as $r) {
     }
 
     jobReportTable = $('#vykazTable').DataTable({
-      responsive: true,
+      // Keep every footer row aligned with the data; scroll the wide report as one table.
+      responsive: false,
       info: true,
       searching: true,
       lengthChange: true,
       autoWidth: false,
       pageLength: 200,
+      lengthMenu: [10, 25, 50, 100, 200],
       order: [],
-      dom: "<'job-report-table-toolbar'<'job-report-table-actions'Bl>f>rt<'row'<'col-sm-12 col-md-5'i><'col-sm-12 col-md-7'p>>",
+      dom: "<'job-report-table-toolbar'<'job-report-table-actions'Bl>f>r<'job-report-table-scroll't><'row'<'col-sm-12 col-md-5'i><'col-sm-12 col-md-7'p>>",
       buttons: [
         { extend: "copy", footer: true, exportOptions: jobReportExportOptions() },
         { extend: "csv", footer: true, exportOptions: jobReportExportOptions() },
@@ -1172,10 +1185,17 @@ foreach ($rows as $r) {
       drawCallback: function () {
         addJobReportDaySeparators(this.api());
         updateJobReportSummary(this.api());
+      },
+      initComplete: function () {
+        $(this.api().table().container()).find('.job-report-table-scroll').attr({
+          tabindex: 0,
+          role: 'region',
+          'aria-label': 'Job reports table'
+        });
       }
     });
 
-    $('#vykazTable').on('column-visibility.dt responsive-resize.dt', function () {
+    $('#vykazTable').on('column-visibility.dt', function () {
       if (!jobReportTable) return;
       addJobReportDaySeparators(jobReportTable);
       updateJobReportSummary(jobReportTable);

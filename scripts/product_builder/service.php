@@ -284,9 +284,9 @@ function pb_product_overview(PDO $pdo, string $query = '', $page = 1, $perPage =
     $pages = max(1, (int) ceil($total / $perPage));
     $page = min($page, $pages);
     $offset = ($page - 1) * $perPage;
-    $stmt = $pdo->prepare('SELECT p.*,u.brand AS uni_brand,u.category_name AS uni_name,b.name AS box_name,b.length_cm AS box_length_cm,b.width_cm AS box_width_cm,b.height_cm AS box_height_cm,b.weight_kg AS box_weight_kg,
+    $stmt = $pdo->prepare('SELECT p.*,TRIM(CONCAT_WS(\' \',e.firstname,e.lastname)) AS owner_name,e.photo AS owner_photo,u.brand AS uni_brand,u.category_name AS uni_name,b.name AS box_name,b.length_cm AS box_length_cm,b.width_cm AS box_width_cm,b.height_cm AS box_height_cm,b.weight_kg AS box_weight_kg,
         (SELECT COUNT(*) FROM product_builder_components c WHERE c.product_id=p.id) AS component_count
-        ' . $from . ' LEFT JOIN product_builder_boxes b ON b.id=p.box_id
+        ' . $from . ' LEFT JOIN product_builder_boxes b ON b.id=p.box_id LEFT JOIN employees e ON e.id=p.created_by
         WHERE ' . $where . ' ORDER BY p.created_at DESC,p.id DESC LIMIT ? OFFSET ?');
     foreach ($params as $index=>$value) $stmt->bindValue($index + 1, $value, PDO::PARAM_STR);
     $stmt->bindValue(count($params) + 1, $perPage, PDO::PARAM_INT);

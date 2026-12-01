@@ -647,5 +647,8 @@
   "Choose Yes or No for Number.": "Pri čísle vyberte Áno alebo Nie.",
   "Invalid transfer.": "Neplatný transfer.",
   "Manual #{id}": "Manuálny #{id}",
-  "Draft from manual transfer {reference}. Check the category, design and price, then save.": "Koncept z manuálneho transferu {reference}. Skontrolujte kategóriu, dizajn a cenu a potom ho uložte."
+  "Draft from manual transfer {reference}. Check the category, design and price, then save.": "Koncept z manuálneho transferu {reference}. Skontrolujte kategóriu, dizajn a cenu a potom ho uložte.",
+  "Owner: {name}": "Vlastník: {name}",
+  "Unknown owner": "Neznámy vlastník",
+  "Employee #{id}": "Zamestnanec č. {id}"
 }

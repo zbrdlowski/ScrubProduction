@@ -1,3 +1,15 @@
+## Priehľadné fotografie avatarov (30. 11. 2026)
+
+Náhradné iniciály sú pri dostupnej fotografii skryté, aby nepresvitali cez priehľadné PNG. Pri chybe načítania fotografie sa znovu zobrazia. Samotný obrázok má kruhový výrez a tmavé pozadie podľa Projects. Oprava je spoločná pre Product Builder, Listings a Transfer D-base.
+
+Nasadenie opravy: product-builder-avatar-render-fix.zip (assets/product_builder.css, scripts/product_builder/owners.js, scripts/product_builder/page.php). SQL import netreba. Kompletný balík product-builder-owner-avatars.zip je tiež aktualizovaný.
+
+## Avatar vlastníka záznamu (30. 11. 2026)
+
+Product Builder, Listings aj Transfer D-base zobrazujú pri názve záznamu malý kruhový avatar. Vlastník je autor uložený v created_by: pri automatickom transfere človek, ktorý klikol na Transfer, pri manuálnom transfere jeho autor a pri produkte používateľ, ktorý produkt vytvoril. Neskoršia editácia nemení vlastníka. Meno a fotografia sa načítajú z employees; bez fotografie sa zobrazia iniciály, pri chýbajúcom zamestnancovi jeho ID alebo neznámy vlastník. Po nabehnutí sa zobrazí celé meno v SK/EN. Nepribúda stĺpec ani SQL migrácia.
+
+Nasadenie: product-builder-owner-avatars.zip (8 runtime súborov vrátane nového scripts/product_builder/owners.js). Po nahratí obnoviť cez Ctrl+F5. Existujúce created_by sa využije aj pre staršie záznamy.
+
 ## Potvrdenie transferu z Orders (30. 11. 2026)
 
 Tlačidlo **Transfer** v detaile objednávky pred odoslaním zobrazí natívne JavaScript potvrdenie. Zrušenie nevytvorí záznam ani nezmení stav tlačidla. Kontrola neuložených zmien zostáva pred potvrdením. Pri opakovaní po chybe sa opäť vyžaduje potvrdenie.

@@ -29,7 +29,7 @@ function rowHtml(row){
  const reference=transferReference(row),dateText=date(row.created_at),target=Number(cfg.openTransferId)===Number(row.id);
  let html='<tr class="pb-product-row'+(target?' pb-transfer-target':'')+'" data-transfer-row="'+Number(row.id)+'" data-transfer-state="'+esc(displayState)+'">';
  html+='<td class="pb-created-column" title="'+esc(row.created_at)+'">'+esc(dateText.replace(/\.(\d{2})(\d{2})$/,'.$2'))+'</td>';
- html+='<td class="pb-product-identity"><strong>'+esc(row.title)+'</strong><div><code title="'+esc(t(row.source_kind==='manual'?'Order No. / SKU':'Source order'))+'">'+esc(reference||(row.source_kind==='manual'?t('Manual #{id}',{id:row.id}):''))+'</code>'+(row.source_kind==='manual'?'<span class="pb-manual-badge">'+esc(t('Manual'))+'</span>':'')+'</div></td>';
+ html+='<td class="pb-product-identity"><div class="pb-owned-product">'+window.productBuilderOwnerAvatar(row)+'<div class="pb-owned-product-text"><strong>'+esc(row.title)+'</strong><div><code title="'+esc(t(row.source_kind==='manual'?'Order No. / SKU':'Source order'))+'">'+esc(reference||(row.source_kind==='manual'?t('Manual #{id}',{id:row.id}):''))+'</code>'+(row.source_kind==='manual'?'<span class="pb-manual-badge">'+esc(t('Manual'))+'</span>':'')+'</div></div></div></td>';
  html+='<td><span class="badge pb-bundle-badge" data-bundle="G">G</span></td>';
  html+='<td class="pb-category-cell">'+(category.modelcode?'<div class="pb-category-meta"><code>'+esc(category.modelcode)+'</code></div>':'')+'<small>'+esc(categoryText)+'</small></td>';
  html+='<td class="pb-transfer-img" data-state="'+esc(displayState)+'">';

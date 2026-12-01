@@ -113,7 +113,7 @@ function pb_create_transfer(PDO $pdo, int $itemId, int $orderId, array $definiti
 function pb_transfer_get(PDO $pdo, int $id): array
 {
     pb_require_transfers($pdo);
-    $stmt = $pdo->prepare('SELECT t.*,p.name AS product_name,p.sku AS product_sku FROM product_builder_transfers t LEFT JOIN product_builder_products p ON p.id=t.product_id WHERE t.id=?');
+    $stmt = $pdo->prepare('SELECT t.*,TRIM(CONCAT_WS(\' \',e.firstname,e.lastname)) AS owner_name,e.photo AS owner_photo,p.name AS product_name,p.sku AS product_sku FROM product_builder_transfers t LEFT JOIN employees e ON e.id=t.created_by LEFT JOIN product_builder_products p ON p.id=t.product_id WHERE t.id=?');
     $stmt->execute([$id]); $row = $stmt->fetch(PDO::FETCH_ASSOC);
     if (!$row) throw new InvalidArgumentException('Transfer not found.');
     $snapshot = json_decode($row['snapshot_json'],true);
@@ -149,7 +149,7 @@ function pb_transfer_list(PDO $pdo, array $data): array
     }
     $count = $pdo->prepare('SELECT COUNT(*) FROM product_builder_transfers t LEFT JOIN product_builder_products p ON p.id=t.product_id'.$where); $count->execute($args); $total = (int)$count->fetchColumn();
     $pages = max(1,(int)ceil($total/$perPage)); $page = min($page,$pages);
-    $stmt = $pdo->prepare('SELECT t.*,p.name AS product_name,p.sku AS product_sku FROM product_builder_transfers t LEFT JOIN product_builder_products p ON p.id=t.product_id'.$where.' ORDER BY t.created_at DESC,t.id DESC LIMIT '.$perPage.' OFFSET '.(($page-1)*$perPage));
+    $stmt = $pdo->prepare('SELECT t.*,TRIM(CONCAT_WS(\' \',e.firstname,e.lastname)) AS owner_name,e.photo AS owner_photo,p.name AS product_name,p.sku AS product_sku FROM product_builder_transfers t LEFT JOIN employees e ON e.id=t.created_by LEFT JOIN product_builder_products p ON p.id=t.product_id'.$where.' ORDER BY t.created_at DESC,t.id DESC LIMIT '.$perPage.' OFFSET '.(($page-1)*$perPage));
     $stmt->execute($args); $rows=$stmt->fetchAll(PDO::FETCH_ASSOC);
     foreach ($rows as &$row) {
         $snapshot=json_decode($row['snapshot_json'],true);

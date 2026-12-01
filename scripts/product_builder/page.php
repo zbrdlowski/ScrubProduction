@@ -24,7 +24,7 @@ if (empty($_SESSION['product_builder_csrf'])) $_SESSION['product_builder_csrf'] 
 if (!function_exists('pb_h')) { function pb_h($value): string { return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8'); } }
 ?>
 <link rel="stylesheet" href="plugins/select2/css/select2.min.css">
-<link rel="stylesheet" href="assets/product_builder.css?v=41">
+<link rel="stylesheet" href="assets/product_builder.css?v=43">
 <div class="container-fluid pb-page" id="product-builder" lang="<?= pb_language() ?>">
   <div class="pb-language-bar"><div class="btn-group btn-group-sm" role="group" aria-label="<?= pb_h(pb_t('Language')) ?>">
     <?php foreach (['sk'=>'SK','en'=>'EN'] as $language=>$languageLabel): $query=['page'=>'product_'.$pbPageMode,'pb_lang'=>$language]; if($pbEditProductId>0)$query['edit']=$pbEditProductId; if(!empty($_GET['transfer']))$query['transfer']=(int)$_GET['transfer']; ?>
@@ -265,6 +265,7 @@ if (!function_exists('pb_h')) { function pb_h($value): string { return htmlspeci
 <?php endif; ?>
 
 <script>window.productBuilderConfig = <?= json_encode(['language'=>pb_language(),'languageCookie'=>pb_language_cookie(),'translations'=>pb_language()==='sk'?pb_i18n_dictionary():new stdClass(),'pageMode'=>$pbPageMode,'editProductId'=>$pbEditProductId,'transfersReady'=>$pbTransfersReady,'openTransferId'=>($pbShowBuilder || $pbIsTransfers) ? (int)($_GET['transfer'] ?? 0) : 0,'csrf'=>$_SESSION['product_builder_csrf'],'canEdit'=>$pbCanEdit,'canPrepareTransfers'=>$pbIsTransfers && pb_can_prepare_transfers(),'types'=>pb_component_types(),'bundleComponents'=>array_combine(pb_bundle_types(),array_map('pb_bundle_component_types',pb_bundle_types())),'priceFields'=>pb_price_fields(),'specFields'=>pb_component_spec_fields($conn),'requestKey'=>bin2hex(random_bytes(16))], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;</script>
+<script src="scripts/product_builder/owners.js?v=2"></script>
 <script defer src="plugins/select2/js/select2.full.min.js"></script>
 <?php if ($pbShowBuilder || $pbIsTransfers): ?><script src="scripts/product_builder/model_picker.js?v=2"></script><?php endif; ?>
-<?php if ($pbIsTransfers): ?><script src="scripts/product_builder/transfers.js?v=10"></script><?php else: ?><script src="scripts/product_builder/app.js?v=40"></script><?php endif; ?>
+<?php if ($pbIsTransfers): ?><script src="scripts/product_builder/transfers.js?v=11"></script><?php else: ?><script src="scripts/product_builder/app.js?v=41"></script><?php endif; ?>
