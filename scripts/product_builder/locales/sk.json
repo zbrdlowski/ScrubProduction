@@ -650,5 +650,10 @@
   "Draft from manual transfer {reference}. Check the category, design and price, then save.": "Koncept z manuálneho transferu {reference}. Skontrolujte kategóriu, dizajn a cenu a potom ho uložte.",
   "Owner: {name}": "Vlastník: {name}",
   "Unknown owner": "Neznámy vlastník",
-  "Employee #{id}": "Zamestnanec č. {id}"
+  "Employee #{id}": "Zamestnanec č. {id}",
+  "Delete transfer": "Vymazať transfer",
+  "Delete this transfer permanently?": "Natrvalo vymazať tento transfer?",
+  "The source order and image folder will not be deleted.": "Zdrojová objednávka ani priečinok s obrázkami sa nevymažú.",
+  "Transfer deleted.": "Transfer bol vymazaný.",
+  "Completed or linked transfers cannot be deleted.": "Dokončené transfery alebo transfery prepojené s produktom nemožno vymazať."
 }

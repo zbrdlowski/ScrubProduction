@@ -1,0 +1,32 @@
+{
+  "source": "G_Test00001_revise_enriched_v2.xlsx",
+  "output": "G_DEMO20261202_01_add.xlsx",
+  "cells": {
+    "A5": "Add",
+    "B5": "G_DEMO20261202_01",
+    "E5": "SCRUB Designz Vinyl Graphics Kit for KTM 690 SMC-R 2019-2024 Decals",
+    "K5": 159.99,
+    "L5": 2,
+    "M5": "https://i.ebayimg.com/images/g/c4QAAOSwD4dhcWlH/s-l1600.webp",
+    "O5": "<div style=\"font-family:Arial,Helvetica,sans-serif;color:#222;line-height:1.5\"><h2>SCRUB Designz Vinyl Graphics Kit for KTM 690 SMC-R 2019-2024</h2><p>New, unused vinyl decal kit with a white, orange and black design.</p><table style=\"border-collapse:collapse\" cellpadding=\"6\"><tr><th align=\"left\">Brand</th><td>SCRUB Designz</td></tr><tr><th align=\"left\">Type</th><td>Decal kit</td></tr><tr><th align=\"left\">Material</th><td>Vinyl</td></tr><tr><th align=\"left\">Colour</th><td>White Orange Black</td></tr><tr><th align=\"left\">Finish</th><td>Polished</td></tr><tr><th align=\"left\">Attachment</th><td>Self-Adhesive</td></tr><tr><th align=\"left\">Manufacturer part number</th><td>SE1054ST</td></tr><tr><th align=\"left\">Country of origin</th><td>Slovakia</td></tr></table><h3>Compatibility</h3><p>KTM 690 SMC R / SMC-R: 2019, 2020, 2021, 2022, 2023 and 2024.</p><p>Supplied as decals. Motorcycle and body panels are not included.</p></div>",
+    "P5": "FixedPrice",
+    "Q5": "GTC",
+    "S5": false,
+    "W5": "Trencin SK",
+    "AD5": 5,
+    "AJ5": "Returns Accepted,Buyer,30 Days,Money Back,Int - (ID: 166145047019)",
+    "AK5": "eBay Payments - (ID: 208506890019)",
+    "BV5": null
+  },
+  "currency": "USD",
+  "newSKU": "G_DEMO20261202_01",
+  "titleLength": 67,
+  "descriptionSource": "New HTML composed from the confirmed product specifics",
+  "restoredFieldsSource": "G_Test00001_upload_test_SK.xlsx",
+  "unchangedManufacturerPartNumber": "SE1054ST",
+  "duplicatePolicy": "https://www.ebay.com/help/policies/listing-policies/duplicate-listings-policy?id=4255",
+  "columnWidths": {
+    "B": 26,
+    "E": 90
+  }
+}

@@ -49,6 +49,7 @@ function rowHtml(row){
  if(ready&&cfg.canEdit&&!busy&&!loading)html+='<a class="btn btn-sm btn-success" title="'+esc(t('Move to Product Builder'))+'" data-transfer-prepare="'+Number(row.id)+'" href="index.php?page=product_builder&amp;transfer='+Number(row.id)+'"><i class="fas fa-arrow-right mr-1" aria-hidden="true"></i>'+esc(t('Product Builder'))+'</a>';
  else html+='<button type="button" class="btn btn-sm btn-outline-secondary" disabled title="'+esc(linked?(row.product_sku||t('Listing created')):t('Set IMG to Ready to continue.'))+'">'+esc(t(linked?'Listing created':'Product Builder'))+'</button>';
  if(row.source_kind==='manual'&&!linked&&cfg.canPrepareTransfers)html+='<button type="button" class="btn btn-sm btn-outline-info pb-transfer-manual-edit" data-manual-transfer-edit="'+Number(row.id)+'" title="'+esc(t('Edit manual transfer'))+'" aria-label="'+esc(t('Edit manual transfer'))+'"'+(busy||loading?' disabled':'')+'><i class="fas fa-pencil-alt" aria-hidden="true"></i></button>';
+ if(cfg.canDeleteTransfers&&!linked)html+='<button type="button" class="btn btn-sm btn-outline-danger ml-1 mt-1" data-transfer-delete="'+Number(row.id)+'" title="'+esc(t('Delete transfer'))+'" aria-label="'+esc(t('Delete transfer'))+'"'+(busy||loading?' disabled':'')+'><i class="fas fa-trash-alt" aria-hidden="true"></i></button>';
  return html+'</td></tr>';
 }
 function renderRows(){
@@ -84,6 +85,21 @@ body.addEventListener('change',async event=>{
   message(error.message);
  }finally{saving.delete(id);renderRows();pagination();if(el('pb-search').value!==lastSearch){lastSearch=el('pb-search').value;page=1;}await refresh();}
 });
+// Deletion is an independent privilege; confirmation never replaces the server-side check.
+body.addEventListener('click',async event=>{
+ const button=event.target.closest('[data-transfer-delete]');
+ if(!button||button.disabled||!cfg.canDeleteTransfers||loading||folderContext||manualContext)return;
+ const id=Number(button.dataset.transferDelete),row=rows.find(item=>Number(item.id)===id);
+ if(!row||saving.has(id)||row.product_id||row.status==='completed')return;
+ if(!confirm(t('Delete this transfer permanently?')+'\n\n'+row.title+'\n'+transferReference(row)+'\n\n'+t('The source order and image folder will not be deleted.')))return;
+ saving.add(id);renderRows();pagination();message('');
+ try{
+  await api('delete_transfer',{id,version:row.version});
+  rows=rows.filter(item=>Number(item.id)!==id);message(t('Transfer deleted.'),true);
+ }catch(error){message(error.message);}
+ finally{saving.delete(id);renderRows();pagination();await refresh();}
+});
+
 // Keep the modal on the same Bootstrap interface as Product Builder.
 const modalInterface=$.fn.modal,folderModal=el('pb-transfer-folder-modal'),folderInput=el('pb-transfer-folder-input');
 let folderContext=null,folderBusy=false,folderDirty=false,lastSearch='';

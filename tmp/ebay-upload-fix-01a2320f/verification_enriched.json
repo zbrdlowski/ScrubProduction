@@ -1,0 +1,15 @@
+{
+  "output": "F:\\www\\darkscrub\\outputs\\01a2320f-c7c0-75c2-bcd1-77a1d2224bdc\\G_Test00001_revise_enriched.xlsx",
+  "action": "Revise",
+  "item_id": "307312486124",
+  "source_unchanged": true,
+  "specifics": 33,
+  "compatibility_rows": 6,
+  "unchanged_xml_parts_preserved": true,
+  "one_text_style_added": true,
+  "all_original_formulas_preserved": true,
+  "price_quantity_photos_description_omitted": true,
+  "all_planned_values_verified": true,
+  "zip_and_xml_valid": true,
+  "sha256": "bbf2a57b803d172550862b0c6faece49d0194deece63cb82e9b546e9266f62d1"
+}

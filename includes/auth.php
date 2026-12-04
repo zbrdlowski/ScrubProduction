@@ -26,7 +26,7 @@ function auth_legacy_can(string $permissionKey): bool
 {
     $level = (int) ($_SESSION['permission'] ?? 0);
     $department = (int) ($_SESSION['dpt'] ?? 0);
-    if (in_array($permissionKey, ['products.view', 'products.manage'], true)) {
+    if (in_array($permissionKey, ['products.view', 'products.manage', 'products.transfers.delete'], true)) {
         return $level === 900;
     }
     if ($permissionKey === 'access.manage') {
@@ -197,7 +197,7 @@ function auth_can(string $permissionKey): bool
     }
     $access = auth_access_map(null, $pdo);
     if (!isset($access[$permissionKey])) {
-        if (in_array($permissionKey, ['products.view', 'products.manage'], true)) {
+        if (in_array($permissionKey, ['products.view', 'products.manage', 'products.transfers.delete'], true)) {
             return auth_legacy_can($permissionKey);
         }
         if ($permissionKey === 'attendance.view_all') {

@@ -1,3 +1,11 @@
+## Vymazanie nespracovaného transferu (4. 12. 2026)
+
+Transfer D-base má v stĺpci Akcie ikonu koša s potvrdením názvu a zdrojovej referencie. Vymazať možno automatický aj manuálny transfer v príprave vrátane Skip/Gen/Ready, ak ešte nie je prepojený s produktom. Dokončené transfery sú chránené vo frontende aj na serveri. Odstránenie je trvalé a týka sa iba transferu; pôvodná objednávka, súbory na disku a produkty sa nemenia. Po obnovení detailu objednávky možno jej grafiku preniesť znovu. Súbežnú zmenu chráni version a riadkový zámok.
+
+Samostatné oprávnenie products.transfers.delete má predvolene iba superadmin (permission 900). Rola Products manager ani products.manage ho neudeľujú. V User Permissions → Products → **Vymazávať záznamy Transfer D-base** možno konkrétnemu používateľovi nastaviť **Povoliť navyše**. Toto právo nezávisí od prístupu do Product Buildera; zmeny produktov nepovoľuje. Priame API volanie vyžaduje rovnaké právo, POST a platný CSRF token.
+
+Nasadenie: importovať db/product_builder_transfer_delete_permission.sql a nahrať súbory zo scripts/ a includes/ v product-builder-transfer-delete.zip. SQL iba registruje právo, nemení existujúce priradenia rolí ani výnimky. Product Builder tabuľky sa nemenia. Potom obnoviť stránku cez Ctrl+F5.
+
 ## Priehľadné fotografie avatarov (30. 11. 2026)
 
 Náhradné iniciály sú pri dostupnej fotografii skryté, aby nepresvitali cez priehľadné PNG. Pri chybe načítania fotografie sa znovu zobrazia. Samotný obrázok má kruhový výrez a tmavé pozadie podľa Projects. Oprava je spoločná pre Product Builder, Listings a Transfer D-base.

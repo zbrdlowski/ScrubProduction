@@ -1,0 +1,304 @@
+{
+  "source": "G_Test00001_upload_test_SK.xlsx",
+  "manualItemID": "304194157507",
+  "targetItemID": "307312486124",
+  "mode": "Revise",
+  "cells": {
+    "A5": "Revise",
+    "E5": "Graphics KTM 690 SMC-R 2019 2020 2021 2022 2023 2024 Decals Supermoto",
+    "AN5": "SCRUB Designz",
+    "AO5": "Decal kit",
+    "AP5": "Front|Left|Lower|Rear|Right|Upper",
+    "AQ5": "Vinyl",
+    "AR5": "White Orange Black",
+    "AS5": "1",
+    "AT5": "decals",
+    "AU5": "SE1054ST",
+    "AV5": "SC66696",
+    "AW5": "EBPSP101",
+    "AX5": "EBPSS101",
+    "BA5": "scrubdesignz_europe",
+    "BB5": "Ludovita",
+    "BC5": "Starka 16",
+    "BD5": "Trencin",
+    "BE5": "SK",
+    "BF5": "91105",
+    "BG5": "Trencin",
+    "BH5": "+421326423395",
+    "BI5": "info@scrubdesignz.com",
+    "BK5": "scrubdesignz_europe",
+    "BL5": "EUResponsiblePerson",
+    "BM5": "Ludovita",
+    "BN5": "Starka 16",
+    "BO5": "Trencin",
+    "BP5": "SK",
+    "BQ5": "91105",
+    "BR5": "Trencin",
+    "BS5": "+421326423395",
+    "BT5": "info@scrubdesignz.com",
+    "H5": null,
+    "J5": null,
+    "K5": null,
+    "L5": null,
+    "M5": null,
+    "O5": null,
+    "P5": null,
+    "Q5": null,
+    "R5": null,
+    "S5": null,
+    "T5": null,
+    "U5": null,
+    "V5": null,
+    "W5": null,
+    "X5": null,
+    "Y5": null,
+    "Z5": null,
+    "AA5": null,
+    "AB5": null,
+    "AC5": null,
+    "AD5": null,
+    "AE5": null,
+    "AF5": null,
+    "AG5": null,
+    "AH5": null,
+    "AJ5": null,
+    "AK5": null,
+    "AL5": null,
+    "AM5": null,
+    "BV4": "ItemID",
+    "BV5": "307312486124",
+    "BW4": "StoreCategory",
+    "BW5": "49895423013",
+    "BX4": "StoreCategory2",
+    "BX5": 0,
+    "BY4": "C:Country of Origin",
+    "BY5": "Slovakia",
+    "BZ4": "C:Machine Type",
+    "BZ5": "Off-road Motorcycle",
+    "CA4": "C:Finish",
+    "CA5": "Polished",
+    "CB4": "C:Universal Fitment",
+    "CB5": "No",
+    "CC4": "C:Performance Part",
+    "CC5": "Yes",
+    "CD4": "C:Vintage Part",
+    "CD5": "No",
+    "CE4": "C:Item Length",
+    "CE5": "30 in",
+    "CF4": "C:Item Height",
+    "CF5": "1 in",
+    "CG4": "C:Item Width",
+    "CG5": "9 in",
+    "CH4": "C:Attachment Type",
+    "CH5": "Self-Adhesive",
+    "CI4": "C:Manufacturer Warranty",
+    "CI5": "na",
+    "CJ4": "C:Mounting Holes",
+    "CJ5": "Pre-Drilled",
+    "CK4": "C:Features",
+    "CK5": "Durable",
+    "CL4": "C:Item Weight",
+    "CL5": "1 lb",
+    "CM4": "C:California Prop 65 Warning",
+    "CM5": "na",
+    "CN4": "C:Interchange Part Number",
+    "CN5": "6669",
+    "CO4": "C:Material Gauge",
+    "CO5": "na",
+    "CP4": "C:Paint Code",
+    "CP5": "6669",
+    "CQ4": "C:Superseded Part Number",
+    "CQ5": "6669",
+    "CR4": "C:Unit Quantity",
+    "CR5": "1",
+    "CS4": "C:Unit Type",
+    "CS5": "Unit",
+    "CT4": "C:Custom Bundle",
+    "CT5": "No",
+    "CU4": "C:Theme",
+    "CU5": "Supermoto",
+    "CV4": "C:Modified Item",
+    "CV5": "No",
+    "CW4": "WeightMajor",
+    "CW5": 3,
+    "CX4": "WeightMinor",
+    "CX5": 0,
+    "CY4": "WeightUnit",
+    "CY5": "lb",
+    "CZ4": "PackageLength",
+    "CZ5": 28,
+    "DA4": "PackageWidth",
+    "DA5": 16,
+    "DB4": "PackageDepth",
+    "DB5": 1,
+    "F6": "Compatibility",
+    "G6": "Make=KTM|Model=690|Year=2024|Submodel=SMC R",
+    "F7": "Compatibility",
+    "G7": "Make=KTM|Model=690|Year=2023|Submodel=SMC R",
+    "F8": "Compatibility",
+    "G8": "Make=KTM|Model=690|Year=2022|Submodel=SMC R",
+    "F9": "Compatibility",
+    "G9": "Make=KTM|Model=690|Year=2021|Submodel=SMC R",
+    "F10": "Compatibility",
+    "G10": "Make=KTM|Model=690|Year=2020|Submodel=SMC R",
+    "F11": "Compatibility",
+    "G11": "Make=KTM|Model=690|Year=2019|Submodel=SMC R"
+  },
+  "addedColumns": [
+    [
+      "ItemID",
+      "307312486124"
+    ],
+    [
+      "StoreCategory",
+      "49895423013"
+    ],
+    [
+      "StoreCategory2",
+      0
+    ],
+    [
+      "C:Country of Origin",
+      "Slovakia"
+    ],
+    [
+      "C:Machine Type",
+      "Off-road Motorcycle"
+    ],
+    [
+      "C:Finish",
+      "Polished"
+    ],
+    [
+      "C:Universal Fitment",
+      "No"
+    ],
+    [
+      "C:Performance Part",
+      "Yes"
+    ],
+    [
+      "C:Vintage Part",
+      "No"
+    ],
+    [
+      "C:Item Length",
+      "30 in"
+    ],
+    [
+      "C:Item Height",
+      "1 in"
+    ],
+    [
+      "C:Item Width",
+      "9 in"
+    ],
+    [
+      "C:Attachment Type",
+      "Self-Adhesive"
+    ],
+    [
+      "C:Manufacturer Warranty",
+      "na"
+    ],
+    [
+      "C:Mounting Holes",
+      "Pre-Drilled"
+    ],
+    [
+      "C:Features",
+      "Durable"
+    ],
+    [
+      "C:Item Weight",
+      "1 lb"
+    ],
+    [
+      "C:California Prop 65 Warning",
+      "na"
+    ],
+    [
+      "C:Interchange Part Number",
+      "6669"
+    ],
+    [
+      "C:Material Gauge",
+      "na"
+    ],
+    [
+      "C:Paint Code",
+      "6669"
+    ],
+    [
+      "C:Superseded Part Number",
+      "6669"
+    ],
+    [
+      "C:Unit Quantity",
+      "1"
+    ],
+    [
+      "C:Unit Type",
+      "Unit"
+    ],
+    [
+      "C:Custom Bundle",
+      "No"
+    ],
+    [
+      "C:Theme",
+      "Supermoto"
+    ],
+    [
+      "C:Modified Item",
+      "No"
+    ],
+    [
+      "WeightMajor",
+      3
+    ],
+    [
+      "WeightMinor",
+      0
+    ],
+    [
+      "WeightUnit",
+      "lb"
+    ],
+    [
+      "PackageLength",
+      28
+    ],
+    [
+      "PackageWidth",
+      16
+    ],
+    [
+      "PackageDepth",
+      1
+    ]
+  ],
+  "lastColumn": "DB",
+  "specificsCount": 33,
+  "sourceEvidence": [
+    "Manual screenshot supplied by user",
+    "https://www.ebay.com/itm/304194157507",
+    "EU responsible person confirmed by user"
+  ],
+  "omittedFromRevision": [
+    "price",
+    "quantity",
+    "photos",
+    "description",
+    "duration",
+    "payment and returns policy"
+  ],
+  "shippingPolicyRetainedForPackageDetails": true,
+  "columnWidths": {
+    "G": 75,
+    "AN": 20,
+    "AP": 48,
+    "AR": 26
+  },
+  "responsiblePersonTypeSource": "https://developer.ebay.com/DevZone/XML/docs/Reference/ebay/types/ResponsiblePersonCodeType.html"
+}

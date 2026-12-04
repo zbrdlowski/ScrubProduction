@@ -12,9 +12,10 @@ foreach(['auth_employee_overrides','auth_employee_roles','auth_role_permissions'
     $pdo->exec(preg_replace('/,\s*\)/',"\n)",$ddl));
 }
 $pdo->exec("INSERT INTO auth_permissions(permission_key,module_key,label,is_active) VALUES ('products.view','Products','View',1),('products.manage','Products','Manage',1)");
+$pdo->exec(file_get_contents(__DIR__.'/../db/product_builder_transfer_delete_permission.sql'));
 $permissionIds=$pdo->query('SELECT permission_key,id FROM auth_permissions')->fetchAll(PDO::FETCH_KEY_PAIR);
 $grant=$pdo->prepare("INSERT INTO auth_employee_overrides(employee_id,permission_id,effect) VALUES (?,?,'allow')");
-foreach([[999002,'products.view'],[999003,'products.view'],[999003,'products.manage'],[999004,'products.manage']] as [$id,$key])$grant->execute([$id,$permissionIds[$key]]);
+foreach([[999002,'products.view'],[999003,'products.view'],[999003,'products.manage'],[999004,'products.manage'],[999005,'products.transfers.delete']] as [$id,$key])$grant->execute([$id,$permissionIds[$key]]);
 $_SESSION=[];
 foreach(['products','product','transfers','transfer','transfer_form_options'] as $action)pagesAssert(!pb_can_access_api('GET',$action),'Anonymous users cannot read: '.$action);
 pagesAssert(!pb_can_manage_products()&&!pb_can_prepare_transfers(),'Anonymous users cannot write.');
@@ -29,6 +30,7 @@ foreach([999001=>[false,false],999002=>[true,false],999003=>[true,true],999004=>
     foreach(['products','product','transfers','transfer','transfer_form_options'] as $action)pagesAssert(pb_can_access_api('POST',$action)===$manage,'Read whitelist must not grant POST access: '.$action);
     pagesAssert(pb_can_prepare_transfers(),'Every signed-in user can prepare transfers.');
     foreach(['save_transfer_image','save_transfer_folder','save_manual_transfer'] as $action)pagesAssert(pb_can_access_api('POST',$action),'All signed-in users can prepare transfers: '.$action);
+    pagesAssert(!pb_can_delete_transfers()&&!pb_can_access_api('POST','delete_transfer'),'Existing product permissions never grant transfer deletion.');
     pagesAssert(pb_can_manage_products()===$manage,'Editor permission requires both Builder access and manage.');
 }
 function renderProductPage(string $name,array $session,array $query=[]): string {
@@ -67,6 +69,12 @@ $transferDraft=renderProductPage('product_builder',$editor,['transfer'=>61]);
 file_put_contents($target.'/transfers-editor.html',wrapProductPage($transferHtml));
 file_put_contents($target.'/transfers-viewer.html',wrapProductPage($transferReader));
 file_put_contents($target.'/builder-transfer.html',wrapProductPage($transferDraft));
+$deleter=['permission'=>100,'user_id'=>999005,'name'=>'Test deletion exception'];
+$deleteHtml=renderProductPage('product_transfers',$deleter);
+pagesAssert(str_contains($deleteHtml,'"canDeleteTransfers":true')&&str_contains($deleteHtml,'"canEdit":false'),'Individual deletion exception works without Builder editing access.');
+pagesAssert(pb_can_access_api('POST','delete_transfer')&&!pb_can_access_api('GET','delete_transfer'),'Deletion is POST-only.');
+pagesAssert(str_contains($transferReader,'"canDeleteTransfers":false')&&str_contains($transferHtml,'"canDeleteTransfers":false'),'Regular readers and product managers have deletion disabled.');
+file_put_contents($target.'/transfers-deleter.html',wrapProductPage($deleteHtml));
 // Render the actual navigation, checking links without creating sessions or changing roles.
 foreach(['reader'=>$normal,'editor'=>$editor] as $name=>$session) {
     $_SESSION=$session;ob_start();include __DIR__.'/../includes/navbar.php';$nav=ob_get_clean();

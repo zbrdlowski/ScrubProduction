@@ -1,0 +1,15 @@
+{
+  "output": "F:\\www\\darkscrub\\outputs\\01a2320f-c7c0-75c2-bcd1-77a1d2224bdc\\G_Test00001_revise_enriched_v2.xlsx",
+  "changed_cells": [
+    "Listings!BL5"
+  ],
+  "before": "EU Responsible Person",
+  "after": "EUResponsiblePerson",
+  "target_item_id": "307312486124",
+  "action": "Revise",
+  "all_other_content_identical": true,
+  "source_unchanged": true,
+  "zip_valid": true,
+  "worksheet_xml_valid": true,
+  "sha256": "cde0552f439990a4a65428177671af2ec8f512bfbad1984324bf7814c5126ee6"
+}

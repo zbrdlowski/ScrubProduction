@@ -29,6 +29,7 @@ try {
         }
         $data = json_decode(file_get_contents('php://input'), true);
         if ($action !== 'import_uni' && !is_array($data)) throw new InvalidArgumentException('Invalid form data.');
+        if ($action === 'delete_transfer') pb_reply(['ok'=>true,'id'=>pb_delete_transfer($pdo,$data)]);
         if ($action === 'save_manual_transfer') pb_reply(['ok'=>true,'transfer'=>pb_save_manual_transfer($pdo,$data,(int)($_SESSION['user_id'] ?? 0) ?: null)]);
         if ($action === 'save_transfer_folder') pb_reply(['ok'=>true,'transfer'=>pb_transfer_save_folder($pdo,$data,(int)($_SESSION['user_id'] ?? 0) ?: null)]);
         if ($action === 'save_transfer_image') pb_reply(['ok'=>true,'transfer'=>pb_transfer_save_image($pdo,$data,(int)($_SESSION['user_id'] ?? 0) ?: null)]);

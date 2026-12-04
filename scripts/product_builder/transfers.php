@@ -161,6 +161,26 @@ function pb_transfer_list(PDO $pdo, array $data): array
         'from'=>$total?($page-1)*$perPage+1:0,'to'=>min($page*$perPage,$total),
         'pending'=>(int)$pdo->query("SELECT COUNT(*) FROM product_builder_transfers WHERE status='pending'")->fetchColumn()];
 }
+/** Delete only unprocessed transfers; the source order, files and existing products are untouched. */
+function pb_delete_transfer(PDO $pdo, array $data): int
+{
+    pb_require_transfers($pdo);
+    $id=filter_var($data['id'] ?? null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+    $version=filter_var($data['version'] ?? null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+    if ($id===false || $version===false) throw new InvalidArgumentException('Invalid transfer.');
+    $pdo->beginTransaction();
+    try {
+        $stmt=$pdo->prepare('SELECT status,product_id,version FROM product_builder_transfers WHERE id=? FOR UPDATE');
+        $stmt->execute([$id]); $row=$stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$row) throw new InvalidArgumentException('Transfer not found.');
+        if ($row['product_id']!==null || !in_array($row['status'],['pending','dismissed'],true)) throw new InvalidArgumentException('Completed or linked transfers cannot be deleted.');
+        if ((int)$row['version']!==$version) throw new InvalidArgumentException('Another user has changed this transfer. Reload it and try again.');
+        $pdo->prepare('DELETE FROM product_builder_transfers WHERE id=? AND version=?')->execute([$id,$version]);
+        $pdo->commit();
+        return $id;
+    } catch (Throwable $e) { if ($pdo->inTransaction()) $pdo->rollBack(); throw $e; }
+}
+
 /** Preparation status is editable until the transfer produces a listing. */
 function pb_transfer_save_image(PDO $pdo, array $data, ?int $userId): array
 {
