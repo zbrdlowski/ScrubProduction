@@ -98,6 +98,7 @@ $pageLabels = [
   'access_admin' => 'User Permissions',
   'accounting_omega_export' => 'OMEGA TXT export',
   'accounting_help' => 'Pomocník účtovníctva',
+  'modeldata' => 'Motorcycle Model Finder',
 
   // Add more as needed
 ];

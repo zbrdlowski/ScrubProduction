@@ -324,7 +324,7 @@ function isMenuOpen($pages = [])
           <ul class="nav nav-treeview">
             <li class="nav-item"><a href="<? echo basename($_SERVER['PHP_SELF']); ?>?page=modeldata"
                 class="nav-link <?= isActive('modeldata') ?>"><i class="fa fa-caret-right nav-icon"></i>
-                <p>Compatibility Chart</p>
+                <p>Model Finder</p>
               </a></li>
             <li class="nav-item"><a href="<? echo basename($_SERVER['PHP_SELF']); ?>?page=product_chart"
                 class="nav-link <?= isActive('product_chart') ?>"><i class="fa fa-caret-right nav-icon"></i>
