@@ -15,8 +15,16 @@ for (const mode of ['render-admin', 'render-user', 'render-result', 'invalid-csr
   pages[mode] = '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
     + '<link rel="stylesheet" href="/dist/css/adminlte.min.css">'
     + '<link rel="stylesheet" href="/plugins/fontawesome-free/css/all.min.css">'
-    + '<script src="/plugins/jquery/jquery.min.js"></script></head><body class="dark-mode">'
-    + render.stdout + '</body></html>';
+    // Match index.php: shared libraries load around the included page.
+    + '<script src="/js/jquery-3.6.0.min.js"></script><script src="/js/bootstrap.min.js"></script>'
+    + '</head><body class="dark-mode">'
+    + '<nav class="main-header navbar"><div class="dropdown">'
+    + '<button id="navbarTestToggle" data-toggle="dropdown" aria-expanded="false">Account</button>'
+    + '<div class="dropdown-menu"><a href="/logout.php" class="dropdown-item">Logout</a></div>'
+    + '</div></nav>'
+    + render.stdout
+    + '<script src="/plugins/jquery/jquery.min.js"></script>'
+    + '<script src="/plugins/bootstrap/js/bootstrap.bundle.min.js"></script></body></html>';
 }
 
 (async () => {
@@ -46,6 +54,13 @@ for (const mode of ['render-admin', 'render-user', 'render-result', 'invalid-csr
     for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844 }]) {
       await page.setViewportSize(viewport);
       await page.goto('http://holiday.test/?mode=render-admin');
+      const navbarToggle = page.locator('#navbarTestToggle');
+      const navbarMenu = page.locator('.main-header .dropdown-menu');
+      await navbarToggle.click();
+      assert.equal(await navbarMenu.isVisible(), true, 'Navbar dropdown must stay open after one click.');
+      assert.equal(await navbarToggle.getAttribute('aria-expanded'), 'true');
+      await navbarToggle.click();
+      assert.equal(await navbarMenu.isVisible(), false, 'A second click must close the navbar dropdown.');
       await page.locator('#holidayCompanyButton').click();
       const modal = page.locator('#holidayCompanyModal');
       await modal.waitFor({ state: 'visible' });

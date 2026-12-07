@@ -1,4 +1,3 @@
-<script src="plugins/bootstrap/js/bootstrap.bundle.min.js"></script>
 <?php
 // includes/holidays.php
 // Six-month holiday / time off planning grid.
