@@ -41,25 +41,12 @@ if (!$customOrdersCanManage) {
     $autoAssignedOfficialNumber = customOrdersAssignOfficialNumber($conn, $orderId, 'SO', $userId);
   }
 
-  $stmt = $conn->prepare('UPDATE custom_orders SET status = ?, updated_by = ?, updated_at = NOW() WHERE id = ?');
-  if (!$stmt) {
-    throw new RuntimeException('Could not prepare custom order status update.');
+  try {
+    customOrdersSaveStatus($conn, $orderId, $requestedStatus, $userId);
+  } catch (Throwable $e) {
+    customOrdersFlash('danger', 'Custom order status was not saved: ' . $e->getMessage());
+    customOrdersRedirect($orderId);
   }
-  $stmt->bind_param('sii', $requestedStatus, $userId, $orderId);
-  $stmt->execute();
-  $stmt->close();
-
-  customOrdersLog(
-    $conn,
-    $orderId,
-    'header_updated',
-    $userId,
-    [
-      'status' => $requestedStatus,
-      'changes' => customOrdersActivityCollectChanges($existing, ['status' => $requestedStatus], ['status']),
-    ],
-    'Custom order status updated'
-  );
 
   $flashMessage = 'Custom order status saved.';
   if ($autoAssignedOfficialNumber !== '') {
@@ -231,6 +218,17 @@ if (!$orderAlreadyExported && $data['status'] === 'DRAFT_X' && trim((string) ($e
 
 try {
   $conn->begin_transaction();
+
+  // The cron may have changed the header since it was loaded above. Audit the
+  // locked current row, and never restore a stale status on a contact-only edit.
+  $existing = customOrdersLockStatusOrder($conn, $orderId);
+  if (!$existing) throw new RuntimeException('Custom order not found.');
+  if (customOrdersExportLockedHeaderChanges($existing, $_POST)) {
+    throw new RuntimeException(customOrdersExportLockMessage());
+  }
+  $orderAlreadyExported = customOrdersIsExported($existing);
+  if (!$posted('status')) $data['status'] = $existing['status'];
+  $data = customOrdersPreserveExportLockedHeader($existing, $data);
 
   $contactId = customOrdersUpsertContactDirectory($conn, $data);
 

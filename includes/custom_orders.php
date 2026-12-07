@@ -252,9 +252,9 @@ try {
     $statusCountWhere[] = $filterWhere[] = "DATE(co.updated_at) <= '{$safeDateTo}'";
   }
 
-  $customOrdersAllOpenWhere = "UPPER(TRIM(COALESCE(co.status, ''))) <> 'EXPORTED'";
+  $customOrdersAllOpenWhere = "UPPER(TRIM(COALESCE(co.status, ''))) NOT IN ('EXPORTED', 'DEAD')";
   $customOrdersOpenSoWhere = "TRIM(COALESCE(co.official_order_number, '')) <> ''
-    AND UPPER(TRIM(COALESCE(co.status, ''))) NOT IN ('LEAD', 'EXPORTED')
+    AND UPPER(TRIM(COALESCE(co.status, ''))) NOT IN ('LEAD', 'EXPORTED', 'DEAD')
     AND (co.production_order_id IS NULL OR co.production_order_id <= 0)";
 
   if ($selectedOrderId > 0 && $customOrdersDirectOpen) {
@@ -264,6 +264,7 @@ try {
   }
   if (!$customOrdersDirectOpen && $draftStatusFilter !== '') {
     $tabFilter = 'all';
+    $where[] = $customOrdersAllOpenWhere;
     $safeDraftStatus = $conn->real_escape_string($draftStatusFilter);
     $legacyDraftTypesSql = implode(',', array_map(static function (string $typeCode) use ($conn): string {
       return "'" . $conn->real_escape_string($typeCode) . "'";
@@ -520,6 +521,7 @@ try {
       ? " OR (coi.status = 'DRAFT' AND UPPER(coi.item_type_code) IN ({$legacyDraftTypesSql}))"
       : '';
     $draftCountWhere = $statusCountWhere;
+    $draftCountWhere[] = $customOrdersAllOpenWhere;
     $draftCountWhere[] = "(coi.status IN (" . implode(',', $draftCodes) . "){$legacyDraftCountClause})";
     $draftCountWhere[] = 'co.production_order_id IS NULL';
     $res = $conn->query("
@@ -4158,8 +4160,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
     <form method="get" class="custom-orders-header-search mb-0">
       <input type="hidden" name="page" value="custom_orders">
       <?php if ($customOrderHelpLang !== 'sk'): ?><input type="hidden" name="help_lang" value="<?= h($customOrderHelpLang) ?>"><?php endif; ?>
-      <?php if ($tabFilter !== 'all'): ?><input type="hidden" name="tab" value="<?= h($tabFilter) ?>"><?php endif; ?>
-      <?php if ($draftStatusFilter !== ''): ?><input type="hidden" name="draft_status" value="<?= h($draftStatusFilter) ?>"><?php endif; ?>
+      <input type="hidden" name="tab" value="all">
       <div class="input-group input-group-sm">
         <input type="text" name="q" class="form-control" value="<?= h($query) ?>" placeholder="Lead no., order no., email, name, company, company ID, phone, nick" aria-label="Search custom orders">
         <div class="input-group-append">

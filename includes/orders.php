@@ -10,6 +10,7 @@ require_once __DIR__ . '/orders_customs_helpers.php';
 require_once __DIR__ . '/orders_multishipping_helpers.php';
 require_once __DIR__ . '/orders_product_filters.php';
 require_once __DIR__ . '/orders_pending_contact_helpers.php';
+require_once __DIR__ . '/orders_priority_automation.php';
 require_once __DIR__ . '/shipping_methods.php';
 
 if (!isset($conn) || !$conn instanceof mysqli) {
@@ -1657,6 +1658,7 @@ while ($row = $res->fetch_assoc()) {
 if ($ordersFilteredTotal === null) {
   $ordersFilteredTotal = count($orderRows);
 }
+$ordersAiPriorityMap = ordersPriorityAiMap($conn, $orderRows);
 
 try {
   $orderMultishippingMap = ordersMultishippingMap($conn, $orderIds);
@@ -2212,6 +2214,37 @@ $deptOptions = [
     background: rgba(111, 66, 193, 0.20);
     border-color: #a78bfa;
     color: #c4b5fd;
+  }
+
+  .orders-status-cell {
+    vertical-align: middle !important;
+  }
+
+  .orders-status-layout {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .orders-status-content {
+    flex: 1;
+  }
+
+  .orders-ai-priority-warning {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    border: 1px solid #ffc107;
+    border-radius: 50%;
+    background: #ffc107;
+    color: #212529;
+    font-size: 15px;
+    font-weight: 800;
+    line-height: 1;
+    cursor: help;
   }
 
   .orders-priority-chip {
@@ -4005,18 +4038,23 @@ $deptOptions = [
                 . 'border-color:' . htmlspecialchars($statusColor, ENT_QUOTES, 'UTF-8') . ';'
                 . 'color:' . ordersContrastColor($statusColor) . ';';
               ?>
-              <td class="text-center" data-status-cell="<?= $orderId ?>"
+              <td class="text-center orders-status-cell" data-status-cell="<?= $orderId ?>"
                 data-status-code="<?= htmlspecialchars($status, ENT_QUOTES, 'UTF-8') ?>"
                 data-status-color="<?= htmlspecialchars($statusColor, ENT_QUOTES, 'UTF-8') ?>"
                 data-status-label="<?= htmlspecialchars($statusLabel ?: '-', ENT_QUOTES, 'UTF-8') ?>">
-                <button type="button" class="btn btn-xs orders-status-chip" style="<?= $statusStyle ?> pointer-events:none;">
-                  <?= htmlspecialchars($statusLabel ?: '-') ?>
-                </button>
-                <?php if ((int) ($row['status_override'] ?? 0) === 1): ?>
-                  <span class="badge badge-warning ml-1" title="Item changes are saved, but the overall order status is locked">
-                    <i class="fas fa-lock mr-1"></i>Workflow paused
-                  </span>
-                <?php endif; ?>
+                <div class="orders-status-layout">
+                  <?= ordersPriorityAiIndicator(isset($ordersAiPriorityMap[$orderId])) ?>
+                  <div class="orders-status-content">
+                    <button type="button" class="btn btn-xs orders-status-chip" style="<?= $statusStyle ?> pointer-events:none;">
+                      <?= htmlspecialchars($statusLabel ?: '-') ?>
+                    </button>
+                    <?php if ((int) ($row['status_override'] ?? 0) === 1): ?>
+                      <span class="badge badge-warning ml-1" title="Item changes are saved, but the overall order status is locked">
+                        <i class="fas fa-lock mr-1"></i>Workflow paused
+                      </span>
+                    <?php endif; ?>
+                  </div>
+                </div>
               </td>
               <?php
               $assignedUsersRaw = trim((string) ($row['assigned_users'] ?? ''));

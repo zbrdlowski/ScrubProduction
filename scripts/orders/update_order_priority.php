@@ -5,6 +5,7 @@ header('Content-Type: application/json; charset=utf-8');
 
 require_once dirname(__DIR__, 2) . '/includes/conn.php';
 require_once __DIR__ . '/activity_helper.php';
+require_once dirname(__DIR__, 2) . '/includes/orders_priority_automation.php';
 
 function out(array $payload): void
 {
@@ -30,73 +31,23 @@ if ($orderId <= 0 || !isset($priorityLabels[$newPriority])) {
   out(['ok' => false, 'error' => 'Invalid priority']);
 }
 
-$stmt = $conn->prepare("
-  SELECT priority, priority_date
-FROM orders
-WHERE id = ?
-LIMIT 1
-");
-if (!$stmt) {
-  out(['ok' => false, 'error' => $conn->error]);
-}
-
-$stmt->bind_param('i', $orderId);
-$stmt->execute();
-$row = $stmt->get_result()->fetch_assoc();
-$stmt->close();
-
-if (!$row) {
-  out(['ok' => false, 'error' => 'Order not found']);
-}
-
-$oldPriority = (int) ($row['priority'] ?? 0);
-/*
-if ($oldPriority === $newPriority) {
-  out(['ok' => true, 'unchanged' => true]);
-}
-*/
 $priorityDate = trim((string)($_POST['priority_date'] ?? ''));
 
 if ($newPriority > 0) {
-  if ($priorityDate === '' || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $priorityDate)) {
+  if (!ordersPriorityDateTime($priorityDate . ' 00:00:00')) {
     out(['ok' => false, 'error' => 'Invalid priority date']);
   }
 } else {
   $priorityDate = null;
 }
 
-$stmt = $conn->prepare("
-  UPDATE orders
-  SET priority = ?, priority_date = ?
-  WHERE id = ?
-  LIMIT 1
-");
-if (!$stmt) {
-  out(['ok' => false, 'error' => $conn->error]);
+try {
+  ordersPrioritySaveManual($conn, $orderId, $newPriority, $priorityDate, $userId);
+} catch (Throwable $e) {
+  http_response_code(500);
+  out(['ok' => false, 'error' => $e->getMessage()]);
 }
-
-$stmt->bind_param('isi', $newPriority, $priorityDate, $orderId);
-$stmt->execute();
-$stmt->close();
-
-$oldLabel = $priorityLabels[$oldPriority] ?? ('Priority ' . $oldPriority);
 $newLabel = $priorityLabels[$newPriority];
-
-log_order_activity(
-  $conn,
-  $orderId,
-  $userId,
-  'priority_changed',
-  'order',
-  $orderId,
-  [
-    'old' => $oldPriority,
-    'new' => $newPriority,
-    'old_label' => $oldLabel,
-    'new_label' => $newLabel,
-  ],
-  'Priority changed: ' . $oldLabel . ' -> ' . $newLabel
-);
 
 // Badge HTML + row CSS class pre JS in-place update (bez reloadu)
 // Normal=badge-success/zelená, Deadline=badge-warning/oranžová, Priority=badge-danger/červená

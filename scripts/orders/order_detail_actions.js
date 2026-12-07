@@ -1298,6 +1298,8 @@ $(document)
     if (orderStatus) {
       const $statusCell = $row.find("td[data-status-cell]").first();
       if ($statusCell.length) {
+        const $statusContent = $statusCell.find(".orders-status-content").first();
+        const $statusTarget = $statusContent.length ? $statusContent : $statusCell;
         const s = String(orderStatus).toUpperCase();
         const meta = orderStatusMeta || {};
         const statusHtml = String(meta.html || "").trim();
@@ -1313,7 +1315,7 @@ $(document)
             .attr("data-status-code", s)
             .attr("data-status-color", meta.color || "")
             .attr("data-status-label", meta.label || s.replace(/_/g, " "));
-          $statusCell.html(statusHtml + (statusOverride ? workflowPausedHtml : ""));
+          $statusTarget.html(statusHtml + (statusOverride ? workflowPausedHtml : ""));
           return;
         }
 
@@ -1357,7 +1359,7 @@ $(document)
           .attr("data-status-label", label)
           .attr("data-status-code", s);
 
-        $statusCell.html(
+        $statusTarget.html(
           '<button class="btn btn-xs orders-status-chip" style="' + chipStyle + '">' +
             label +
             "</button>",

@@ -44,25 +44,7 @@ try {
     $autoAssignedOfficialNumber = customOrdersAssignOfficialNumber($conn, $orderId, 'SO', $userId);
   }
 
-  $stmt = $conn->prepare('UPDATE custom_orders SET status = ?, updated_by = ?, updated_at = NOW() WHERE id = ?');
-  if (!$stmt) {
-    throw new RuntimeException('Could not prepare custom order status update.');
-  }
-  $stmt->bind_param('sii', $requestedStatus, $userId, $orderId);
-  $stmt->execute();
-  $stmt->close();
-
-  customOrdersLog(
-    $conn,
-    $orderId,
-    'header_updated',
-    $userId,
-    [
-      'status' => $requestedStatus,
-      'changes' => customOrdersActivityCollectChanges($existing, ['status' => $requestedStatus], ['status']),
-    ],
-    'Custom order status updated'
-  );
+  customOrdersSaveStatus($conn, $orderId, $requestedStatus, $userId);
 
   $finish([
     'ok' => true,

@@ -6,6 +6,7 @@ require_once dirname(__DIR__, 2) . '/includes/orders_status_helpers.php';
 require_once dirname(__DIR__, 2) . '/includes/orders_plastics_gate_helpers.php';
 require_once dirname(__DIR__) . '/orders/department_config.php';
 require_once __DIR__ . '/export_lock.php';
+require_once __DIR__ . '/status_automation.php';
 
 function customOrdersFlash(string $type, string $message, array $meta = []): void
 {
@@ -729,17 +730,46 @@ function customOrdersGetSourceId(mysqli $conn, string $code): int
 
 function customOrdersLog(mysqli $conn, int $orderId, string $action, ?int $actorEmployeeId = null, array $payload = [], string $note = ''): void
 {
-  $payloadJson = $payload ? json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : null;
+  $payloadJson = $payload ? json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR) : null;
   $stmt = $conn->prepare('
     INSERT INTO custom_order_activity (custom_order_id, actor_employee_id, action, payload, note)
     VALUES (?, ?, ?, ?, ?)
   ');
   if (!$stmt) {
-    return;
+    throw new RuntimeException('Could not prepare custom order activity.');
   }
   $stmt->bind_param('iisss', $orderId, $actorEmployeeId, $action, $payloadJson, $note);
-  $stmt->execute();
+  if (!$stmt->execute()) {
+    $stmt->close();
+    throw new RuntimeException('Could not save custom order activity.');
+  }
   $stmt->close();
+}
+
+/** Keep manual status and its history atomic with respect to the cron worker. */
+function customOrdersSaveStatus(mysqli $conn, int $orderId, string $status, int $userId): void
+{
+  $conn->begin_transaction();
+  try {
+    $existing = customOrdersLockStatusOrder($conn, $orderId);
+    if (!$existing) throw new RuntimeException('Custom order not found.');
+    if (customOrdersIsExported($existing)) throw new RuntimeException(customOrdersExportLockMessage());
+    if ($existing['status'] !== $status) {
+      $stmt = $conn->prepare('UPDATE custom_orders SET status = ?, updated_by = ?, updated_at = NOW() WHERE id = ?');
+      if (!$stmt) throw new RuntimeException('Could not prepare custom order status update.');
+      $stmt->bind_param('sii', $status, $userId, $orderId);
+      if (!$stmt->execute()) throw new RuntimeException('Could not update custom order status.');
+      $stmt->close();
+      customOrdersLog($conn, $orderId, 'header_updated', $userId, [
+        'status' => $status,
+        'changes' => customOrdersActivityCollectChanges($existing, ['status' => $status], ['status']),
+      ], 'Custom order status updated');
+    }
+    $conn->commit();
+  } catch (Throwable $e) {
+    $conn->rollback();
+    throw $e;
+  }
 }
 
 function customOrdersActivityActionLabel(string $action): string
