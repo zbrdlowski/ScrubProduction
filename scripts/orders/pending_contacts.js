@@ -13,6 +13,15 @@
     var $history = $modal.find('.pending-contact-history');
     var $more = $modal.find('.pending-contact-more');
     var $nextDate = $form.find('[name="next_contact_date"]');
+    var $whatsAppContainer = $modal.find('.pending-contact-whatsapp');
+    var $whatsAppOpened = $modal.find('.pending-contact-whatsapp-opened');
+    var whatsApp = window.DarkscrubWhatsApp && $whatsAppContainer.length ? window.DarkscrubWhatsApp.mount($whatsAppContainer[0], {
+      onOpen: function () {
+        $form.find('[name="channel"]').val('whatsapp');
+        $whatsAppOpened.removeClass('d-none');
+      }
+    }) : null;
+    var canWrite = false;
     function updateNextContact() {
       var cancellation = $form.find('[name="outcome"]').val() === 'cancel_requested';
       $nextDate.prop('required', !cancellation).prop('disabled', cancellation);
@@ -55,8 +64,27 @@
           });
           $nextDate.attr('min', data.today).val(data.suggested_date);
           updateNextContact();
-          $form.toggleClass('d-none', !data.can_write);
-          $save.toggleClass('d-none', !data.can_write).prop('disabled', !data.can_write);
+          canWrite = !!data.can_write;
+          $form.toggleClass('d-none', !canWrite);
+          $save.toggleClass('d-none', !canWrite).prop('disabled', !canWrite);
+          if (whatsApp) {
+            var customerName = String(data.customer_name || '').trim();
+            var scrubUserName = String(data.scrub_user_name || '').trim();
+            whatsApp.setContact({
+              phone: data.customer_phone,
+              message: 'Hello' + (customerName ? ' ' + customerName : '') + ',\n' +
+                'Thank you for your order.\n' +
+                'I can see that you successfully placed your order ' + data.order_label +
+                ', but unfortunately, the final step, payment, has not been completed.\n' +
+                'We would kindly like to ask if there was a particular reason for this, or if you encountered any technical issues during the payment process that we should be aware of.\n' +
+                'Your feedback would be greatly appreciated.\n' +
+                'Thank you!\n' +
+                (scrubUserName ? scrubUserName + '\n' : '') +
+                'SCRUB Designz'
+            });
+            whatsApp.setDisabled(!canWrite);
+            $whatsAppContainer.toggleClass('d-none', !canWrite);
+          }
           $modal.find('.pending-contact-resolved').toggleClass('d-none', String(data.status).toUpperCase() === 'PENDING');
           var $customer = $modal.find('.pending-contact-customer').empty();
           if (data.customer_phone) {
@@ -71,6 +99,7 @@
         appendHistory(data.history);
         cursor = data.next_cursor;
         $more.toggleClass('d-none', !data.has_more);
+        if (!more) $modal.scrollTop(0).find('.modal-body').scrollTop(0);
       }).fail(function (xhr, status) {
         if (currentGeneration === generation && status !== 'abort') requestError(xhr);
       }).always(function () {
@@ -90,6 +119,10 @@
       generation++;
       if (request) request.abort();
       cursor = 0;
+      canWrite = false;
+      if (whatsApp) { whatsApp.reset(); whatsApp.setDisabled(true); }
+      $whatsAppContainer.addClass('d-none');
+      $whatsAppOpened.addClass('d-none');
       $form.addClass('d-none').find('fieldset').prop('disabled', false);
       $save.addClass('d-none').prop('disabled', true).text('Save');
       $error.addClass('d-none').empty();
@@ -108,18 +141,23 @@
       modal.hide();
     });
     $more.on('click', function () { if (!request) loadHistory(true); });
+    $modal.on('shown.bs.modal', function () {
+      $modal.scrollTop(0).find('.modal-body').scrollTop(0);
+    });
     $modal.on('hide.bs.modal', function (event) {
       if (saving) { event.preventDefault(); return; }
       generation++;
       if (request) request.abort();
+      if (whatsApp) { whatsApp.reset(); whatsApp.setDisabled(true); }
     });
     $form.on('submit', function (event) {
       event.preventDefault();
-      if (saving || !$form[0].reportValidity()) return;
+      if (saving || !canWrite || !$form[0].reportValidity()) return;
       var payload = $form.serialize();
       saving = true;
       $error.addClass('d-none').empty();
       $form.find('fieldset').prop('disabled', true);
+      if (whatsApp) whatsApp.setDisabled(true);
       $save.prop('disabled', true).text('Saving…');
       $.ajax({
         url: 'scripts/orders/pending_contacts.php', method: 'POST', dataType: 'json', data: payload
@@ -131,6 +169,7 @@
         saving = false;
         $form.find('fieldset').prop('disabled', false);
         updateNextContact();
+        if (whatsApp) whatsApp.setDisabled(!canWrite);
         $save.prop('disabled', false).text('Save');
       });
     });

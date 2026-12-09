@@ -38,6 +38,8 @@
         <div class="pending-contact-loading" role="status">Loading contacts…</div>
         <div class="pending-contact-customer mb-3"></div>
         <div class="pending-contact-resolved alert alert-info d-none">This order is no longer PENDING. Contact history is still available.</div>
+        <div class="pending-contact-whatsapp mb-3 d-none"></div>
+        <p class="pending-contact-whatsapp-opened small d-none" role="status">After sending in WhatsApp, choose the outcome below and save the contact.</p>
         <form id="pendingContactForm" class="d-none">
           <input type="hidden" name="order_id"><input type="hidden" name="csrf">
           <input type="hidden" name="request_token"><input type="hidden" name="base_contact_id">
@@ -84,6 +86,8 @@
     </div>
   </div>
 </div>
+<?php $whatsAppJsVersion = @filemtime(__DIR__ . '/../scripts/shared/whatsapp.js') ?: time(); ?>
+<script src="scripts/shared/whatsapp.js?v=<?= (int) $whatsAppJsVersion ?>"></script>
 <?php $pendingContactJsVersion = @filemtime(__DIR__ . '/../scripts/orders/pending_contacts.js') ?: time(); ?>
 <script src="scripts/orders/pending_contacts.js?v=<?= (int) $pendingContactJsVersion ?>"></script>
 <?php endif; ?>

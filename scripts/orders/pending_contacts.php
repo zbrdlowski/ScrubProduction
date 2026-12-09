@@ -42,7 +42,7 @@ try {
     }
 
     $sql = pendingContactSql();
-    $stmt = $conn->prepare("SELECT o.id, o.status, o.order_number, o.external_order_id,
+    $stmt = $conn->prepare("SELECT o.id, o.status, o.order_number, o.external_order_id, cu.name AS customer_name,
         {$sql['select']}, CURRENT_DATE() AS today,
         DATE_FORMAT(DATE_ADD(CURRENT_DATE(), INTERVAL 2 DAY), '%Y-%m-%d') AS suggested_date,
         COALESCE(NULLIF(cu.email, ''), (SELECT a.email FROM order_addresses a
@@ -89,6 +89,8 @@ try {
         'base_contact_id' => (int) ($order['pending_contact_id'] ?? 0),
         'suggested_date' => $order['suggested_date'], 'today' => $order['today'],
         'customer_email' => $order['customer_email'], 'customer_phone' => $order['customer_phone'],
+        'customer_name' => trim((string) ($order['customer_name'] ?? '')),
+        'scrub_user_name' => trim((string) ($_SESSION['name'] ?? '')),
         'history' => $history, 'has_more' => $hasMore,
         'next_cursor' => $history ? (int) $history[count($history) - 1]['id'] : 0,
     ]);

@@ -1,7 +1,133 @@
-# Pending objednávky – evidencia kontaktovania (v5)
+# Pending objednávky – evidencia kontaktovania a WhatsApp (v6.2)
 
 Balík dopĺňa stránku index.php?page=orders&status=PENDING.
 Platbu naďalej potvrdzuje pôvodné tlačidlo v detaile so zadaním prijatej sumy.
+
+## Zmena vo v6.2: osobná WhatsApp správa
+
+Predvolená správa používa oslovenie `Hello #NAME#,`, dodaný text o nedokončenej
+platbe a podpis `#SCRUB_USER#` / `SCRUB Designz`. Riadkovanie sa zachová aj v odkaze
+do aplikácie. `#NAME#` sa doplní z `customers.name` zákazníka objednávky,
+`#SCRUB_USER#` z mena aktuálne prihláseného používateľa v serverovej session
+(rovnaké meno ako v navigácii). Pri chýbajúcom mene zostane `Hello,`, resp. podpis
+`SCRUB Designz`; interné ID ani zástupné značky sa do správy nevkladajú.
+
+Text sa upravuje v `scripts/orders/pending_contacts.js` pri `whatsApp.setContact`.
+Pri aktualizácii z v6.1 nahrať `scripts/orders/pending_contacts.php` a potom
+`scripts/orders/pending_contacts.js`. Obnoviť stránku cez Ctrl+F5.
+Databázová migrácia ani zmena cronu nie sú potrebné.
+
+## Chrome a Edge: otvorenie aplikácie bez opakovaného potvrdenia
+
+Na každom Windows počítači pracovníka spustiť pod jeho bežným používateľským účtom
+`scripts/windows/configure_whatsapp_app_links.ps1`. Toto nastavenie patrí do Windows,
+nie do SSH spojenia na Debian. Pracuje s `HKCU` a spravidla nevyžaduje administrátora.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "F:\www\darkscrub\scripts\windows\configure_whatsapp_app_links.ps1"
+```
+
+Na inom počítači stačí skopírovať tento samostatný skript a v príkaze upraviť cestu.
+`-ExecutionPolicy Bypass` platí iba pre spustený proces, nemení trvalé nastavenie Windows.
+Pre náhľad bez zápisu pridať `-WhatIf`. Pre odstránenie dvoch pravidiel pridať `-Remove`.
+
+Skript nastaví `AutoLaunchProtocolsFromOrigins` pre Chrome aj Edge. Povolí iba
+protokol `whatsapp` z HTTP adries `localhost` a `192.168.100.38` na porte 80.
+Presné vzory sú `http://.localhost:80` (bodka vypína zhodu subdomén) a
+`http://192.168.100.38:80`. Nepridáva wildcard ani iné protokoly. Predpokladá sa HTTP
+podľa uvedených adries; HTTPS a iný port vyžadujú samostatnú úpravu pravidla.
+Prehliadače nepodporujú obmedzenie tejto výnimky na `/darkscrub`: platí pre všetky
+cesty na uvedenom pôvode. Existujúce pravidlá sa zachovajú a opakovaný beh ich neduplikuje.
+
+Pred zmenou sa pôvodná hodnota uloží do `%LOCALAPPDATA%\Darkscrub\BrowserPolicyBackups`.
+Odstránenie cez `-Remove` vymaže iba uvedené dva presné vzory; ostatné pravidlá ostanú.
+Ak už presne rovnaké vzory existovali pred prvým spustením, odstráni ich tiež.
+
+Po spustení otvoriť `chrome://policy` a `edge://policy`, stlačiť **Reload policies**
+a pri `AutoLaunchProtocolsFromOrigins` skontrolovať stav **OK**. Potom v Darkscrube
+vyskúšať **Open WhatsApp App**. Ak je potrebné, prehliadač úplne zatvoriť a znovu
+otvoriť. Celopodnikové alebo strojové pravidlo môže mať prednosť pred pravidlom
+používateľa; vtedy je rozhodujúci efektívny stav na stránke policy.
+
+Na Debian sa kvôli tomuto nastaveniu nenahráva žiadny súbor. Windows skript nepotrebuje
+bežiaci Darkscrub, databázu ani internetové pripojenie. Samotné otvorenie aplikácie
+naďalej vyžaduje nainštalovaný WhatsApp. Hlásenie o čísle bez WhatsApp účtu je samostatná vec.
+
+Zdroje: [Microsoft Edge policy](https://learn.microsoft.com/en-us/deployedge/microsoft-edge-policies/autolaunchprotocolsfromorigins),
+[formát presných hostov a portov](https://learn.microsoft.com/en-us/deployedge/edge-learnmmore-url-list-filter-format),
+[Chromium policy reference](https://chromium.googlesource.com/chromium/src/out/+/HEAD/android-Debug/gen/chrome/app/policy/common/html/en-US/chrome_policy_list.html).
+
+## Zmena vo v6.1: priamo do aplikácie WhatsApp
+
+Hlavné tlačidlo **Open WhatsApp App** používa odkaz
+`whatsapp://send?phone=...&text=...`. Prehliadač odovzdá číslo a pripravenú správu
+nainštalovanej aplikácii, bez medzistránky wa.me a bez novej prázdnej karty.
+Prehliadač môže žiadať potvrdenie otvorenia aplikácie; toto riadi jeho nastavenie.
+Odkaz **Open in browser** ponecháva pôvodnú cestu cez wa.me napríklad pre počítač
+bez nainštalovanej aplikácie. Automatické presmerovanie po časovači sa nepoužíva.
+
+Pri aktualizácii z v6 stačí nahrať `scripts/shared/whatsapp.js` a obnoviť stránku
+cez Ctrl+F5. Ostatné produkčné súbory sa pri tejto aktualizácii nenahrávajú.
+Číslo je pri oboch spôsoboch rovnaké: kompletné medzinárodné číslo bez `+`, `00`
+a oddeľovačov. Existenciu účtu na danom čísle overuje WhatsApp, nie Darkscrub.
+Hlásenie „The number ... isn't on WhatsApp“ znamená, že WhatsApp číslo nerozpoznal
+ako registrovaný účet. Skontrolovať treba celé číslo aj medzinárodnú predvoľbu;
+pri britskom čísle sa napríklad `077…` zapisuje ako `+44 77…`, bez úvodnej nuly.
+Samotný priamy odkaz túto chybu neodstraňuje. Predchádzajúca konverzácia ani uložený
+kontakt nie sú podmienkou začatia nového chatu.
+
+Odkazy: [WhatsApp URL scheme](https://faq.whatsapp.com/425247423114725/),
+[click to chat](https://faq.whatsapp.com/5913398998672934/).
+
+## Zmena vo v6: otvorenie WhatsApp správy
+
+Modal obsahuje číslo zákazníka, upraviteľný text správy s číslom objednávky a tlačidlo
+**Open WhatsApp App**. Otvorí chat s pripravenou správou v WhatsAppe prihlásenom na danom
+zariadení; pracovník tam skontroluje adresáta a stlačí Odoslať. Funguje aj s bežným
+osobným WhatsApp účtom. Ide o oficiálne [click to chat](https://faq.whatsapp.com/5913398998672934/).
+
+- Telefón musí obsahovať medzinárodnú predvoľbu začínajúcu `+` alebo `00`, napríklad
+  `+421 905 123 456`. Pri lokálnom alebo nejednoznačnom čísle pracovník opraví číslo
+  priamo vo formulári. Táto úprava nemení uložený telefón zákazníka.
+- Správa je oddelená od internej poznámky. Do WhatsAppu sa prenesie iba číslo a text
+  v sekcii WhatsApp message. Zmeny textu sa prenášajú vrátane diakritiky a nových riadkov.
+- Otvorenie nastaví Contact method na WhatsApp. Pracovník po odoslaní zvolí výsledok
+  (napríklad Message sent), doplní poznámku/ďalší termín a stlačí Save.
+- Otvorenie chatu samo nezapisuje kontakt, nepotvrdzuje odoslanie ani doručenie.
+  Odpovede zostávajú vo WhatsAppe. Darkscrub tu nesynchronizuje konverzácie.
+- Komponent sa zobrazuje iba pri PENDING objednávke s oprávnením `orders.work`.
+  Pri zmene objednávky sa príjemca a správa znova načítajú; pri prezeraní staršej
+  histórie aktuálnej objednávky zostáva rozpísaná správa zachovaná.
+
+Pri aktualizácii z v5 nahrať tieto tri súbory (nový spoločný skript ako prvý):
+
+1. `scripts/shared/whatsapp.js`
+2. `scripts/orders/pending_contacts.js`
+3. `includes/orders_pending_contact_modal.php`
+
+SQL migrácia ani zmena cronu nie sú potrebné. Potom obnoviť stránku cez Ctrl+F5.
+
+### Použitie v ďalších častiach Darkscrubu
+
+Spoločný `scripts/shared/whatsapp.js` funguje bez jQuery a bez serverového endpointu.
+Po jeho načítaní možno pripojiť formulár do samostatného kontajnera:
+
+```javascript
+var composer = DarkscrubWhatsApp.mount(document.getElementById('whatsapp-contact'), {
+  onOpen: function () { /* Predvoliť kanál; samotné otvorenie nie je odoslanie. */ }
+});
+composer.setContact({phone: '+421905123456', message: 'Hello, regarding your order…'});
+// composer.setDisabled(true); počas ukladania alebo pri chýbajúcich oprávneniach
+// composer.reset(); pri prepnutí zákazníka alebo zatvorení formulára
+```
+
+Pre vlastné tlačidlo je dostupné `DarkscrubWhatsApp.buildAppLink(phone, message)`
+pre nainštalovanú aplikáciu a `DarkscrubWhatsApp.buildLink(phone, message)` pre wa.me.
+Pri neplatnom čísle vracajú prázdny reťazec. Hostiteľská stránka riadi oprávnenia
+a evidenciu kontaktov. Komponent neukladá osobné údaje do localStorage.
+
+Overenie bez produkčnej databázy a bez odosielania správ:
+`node tests/orders_pending_whatsapp_test.js` (Playwright, Chrome a PHP).
 
 ## Zmena vo v5: tlačidlá formulára
 
@@ -41,11 +167,12 @@ Kým nie je databáza aktualizovaná, Pending zobrazí upozornenie na spustenie 
 - scripts/orders/get_order_detail.php
 - scripts/orders/pending_contacts.php
 - scripts/orders/pending_contacts.js
+- scripts/shared/whatsapp.js
 - scripts/orders/install_pending_contacts_2026_11.php
 - db/orders/pending_contacts_2026_11.sql
 - db/orders/pending_contacts_optional_next_2026_11.sql
 
-Balík obsahuje všetkých deväť serverových súborov, návod a kontrolné súčty SHA256. Neobsahuje konfiguráciu, databázový export ani testovacie dáta.
+Staršie ZIP balíky v1–v5 neobsahujú nový WhatsApp komponent; pri ich použití treba navyše nahrať vyššie uvedené súbory v6.
 
 ## Používanie
 
@@ -61,7 +188,7 @@ Balík obsahuje všetkých deväť serverových súborov, návod a kontrolné s�
 - **Contacted** čaká na ďalší termín; potom prejde do **To contact** ako **Follow-up due**. Žiadosti o zrušenie sa riadia samostatným procesom opísaným vyššie.
 - Chýbajúci pôvodný dátum sa neodhaduje podľa importu; objednávka má **Missing order date**.
 - Po potvrdení platby alebo zrušení objednávky zostáva **Contact history** dostupná v detaile. História sa načítava po 50 záznamoch.
-- Aplikácia eviduje vykonaný kontakt; sama neposiela správy ani netelefonuje.
+- Aplikácia eviduje vykonaný kontakt a pripraví WhatsApp správu; pracovník ju odošle vo WhatsAppe.
 
 ## Oprávnenia a údaje
 
