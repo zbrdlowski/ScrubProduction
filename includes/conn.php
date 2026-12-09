@@ -1,8 +1,17 @@
 <?php
-$host = 'localhost';
-$dbname = 'scrubproduction';
-$username = 'root';
-$password = '';
+require_once __DIR__ . '/app_settings_store.php';
+try {
+    $appPrivate = appPrivateConfig();
+    $databaseConfig = $appPrivate['database'] ?? [];
+    $host = (string) ($databaseConfig['host'] ?? 'localhost');
+    $dbname = (string) ($databaseConfig['database'] ?? '');
+    $username = (string) ($databaseConfig['username'] ?? '');
+    $password = (string) ($databaseConfig['password'] ?? '');
+} catch (Throwable $e) {
+    http_response_code(503);
+    echo 'Private application configuration is unavailable. See docs/application-settings.md.';
+    exit(1);
+}
 
 $dbHosts = [];
 foreach ([$host, '127.0.0.1'] as $candidateHost) {
@@ -41,14 +50,27 @@ foreach ($dbHosts as $dbHost) {
         $conn = $candidateConn;
         $host = $dbHost;
         break;
-    } catch (PDOException $e) {
-        $connectionErrors[] = $dbHost . ' (PDO): ' . $e->getMessage();
+    } catch (Throwable $e) {
+        $connectionErrors[] = 'Database connection attempt failed.';
     }
 }
 
 if (!($pdo instanceof PDO) || !($conn instanceof mysqli)) {
-    echo 'Connection failed: ' . implode(' | ', $connectionErrors);
-    exit;
+    http_response_code(503);
+    echo 'Database connection failed. Check the private server configuration.';
+    exit(1);
+}
+
+try {
+    $connectionSettings = new AppSettingsStore($pdo, $appPrivate);
+    $appGeneralSettings = $connectionSettings->values('general');
+    if ($connectionSettings->row('general') !== null) {
+        date_default_timezone_set($appGeneralSettings['timezone']);
+    }
+} catch (Throwable $e) {
+    http_response_code(503);
+    echo 'Application settings are unavailable. Check the database configuration.';
+    exit(1);
 }
 
 if (!isset($_REQUEST['year']) || empty($_REQUEST['year'])) {

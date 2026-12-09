@@ -29,7 +29,7 @@ function auth_legacy_can(string $permissionKey): bool
     if (in_array($permissionKey, ['products.view', 'products.manage', 'products.transfers.delete'], true)) {
         return $level === 900;
     }
-    if ($permissionKey === 'access.manage') {
+    if (in_array($permissionKey, ['access.manage', 'social_calendar.manage', 'settings.manage'], true)) {
         return $level === 900;
     }
     if ($permissionKey === 'attendance.view_all') {
@@ -83,6 +83,8 @@ function auth_page_permission(string $page): ?string
         'product_transfers' => null, // Available to every signed-in employee.
         'product_listings' => null, // Available to every signed-in employee.
         'kanban' => null, // Personal board; API scopes every operation to the signed-in employee.
+        'social_calendar' => 'social_calendar.manage',
+        'app_settings' => 'settings.manage',
         'accounting_payouts' => 'accounting.view',
         'accounting_paypal' => 'accounting.view',
         'accounting_tatra' => 'accounting.view',
@@ -200,7 +202,7 @@ function auth_can(string $permissionKey): bool
         if (in_array($permissionKey, ['products.view', 'products.manage', 'products.transfers.delete'], true)) {
             return auth_legacy_can($permissionKey);
         }
-        if ($permissionKey === 'attendance.view_all') {
+        if (in_array($permissionKey, ['attendance.view_all', 'social_calendar.manage', 'settings.manage'], true)) {
             return auth_legacy_can($permissionKey);
         }
         if ($permissionKey === 'custom_orders.items.delete') {

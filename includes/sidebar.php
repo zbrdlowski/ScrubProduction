@@ -19,8 +19,10 @@ $sidebarUserId = intval($_SESSION['user_id'] ?? 0);
 $sidebarDepartmentId = intval($_SESSION['dpt'] ?? 0);
 $canSeeAccounting = auth_can('accounting.view');
 $canManageAccess = auth_can('access.manage');
+$canManageAppSettings = auth_can('settings.manage');
 $canSeeOrders = auth_can('orders.view');
 $canSeeCustomOrders = auth_can('custom_orders.view');
+$canSeeSocialCalendar = auth_can('social_calendar.manage');
 $canSeeStaffAttendance = auth_can('attendance.view_all');
 $canSeePlastics = auth_can('plastics.view');
 $canWorkPlastics = auth_can('plastics.work');
@@ -49,6 +51,9 @@ if ($canManageAccess) {
   $adminMenuPages[] = 'access_admin';
 }
 $ordersSectionPages = [];
+if ($canManageAppSettings) {
+  $adminMenuPages[] = 'app_settings';
+}
 if ($canWorkPlastics) {
   $ordersSectionPages[] = 'kit_diss';
 }
@@ -245,6 +250,10 @@ function isMenuOpen($pages = [])
             echo '</a>';
             echo '</li>';
             }
+            if ($canManageAppSettings) {
+            echo '<li class="nav-item"><a href="index.php?page=app_settings" class="nav-link ' . isActive('app_settings') . '">';
+            echo '<i class="fas fa-sliders-h nav-icon"></i><p>Application Settings</p></a></li>';
+            }
             echo ' </ul>';
             echo '</li>';
             //echo ' </ul>';      
@@ -302,6 +311,14 @@ function isMenuOpen($pages = [])
             <p><?= htmlspecialchars(kb_t('My kanban'), ENT_QUOTES, 'UTF-8') ?></p>
           </a>
         </li>
+        <?php if ($canSeeSocialCalendar): ?>
+        <li class="nav-item">
+          <a href="<?= basename($_SERVER['PHP_SELF']) ?>?page=social_calendar" class="nav-link <?= isActive('social_calendar') ?>">
+            <i class="nav-icon far fa-calendar-alt" style="color:#a78bfa;"></i>
+            <p>Social Media Calendar</p>
+          </a>
+        </li>
+        <?php endif; ?>
         <li class="nav-item">
           <a href="<?= basename($_SERVER['PHP_SELF']) ?>?page=projects" class="nav-link <?= isActive('projects') ?>">
             <i class="nav-icon fas fa-project-diagram" style="color:#ffc107;"></i>

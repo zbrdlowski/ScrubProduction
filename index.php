@@ -50,6 +50,7 @@ $pageLabels = [
   'users' => 'Users',
   'profile' => 'My Profile',
   'kanban' => kb_t('My kanban'),
+  'social_calendar' => 'Social Media Calendar',
   'kit_diss' => 'Kit Disassembly',
   'add_item' => 'Add New Item',
   'upload_items' => 'ADD / Upload Items',
@@ -96,6 +97,7 @@ $pageLabels = [
   'accounting_tatra' => 'Tatra B. Payouts',
   'accounting_omega' => 'OMEGA faktúry',
   'access_admin' => 'User Permissions',
+  'app_settings' => 'Application Settings',
   'accounting_omega_export' => 'OMEGA TXT export',
   'accounting_help' => 'Pomocník účtovníctva',
   'modeldata' => 'Motorcycle Model Finder',
@@ -120,7 +122,8 @@ $pageLabels = [
     <?php
     $page = @$_GET['page'];
     $pageTitle = isset($pageLabels[$page]) ? $pageLabels[$page] : ucfirst(str_replace('_', ' ', $page));
-    echo $pageTitle ? $pageTitle . ' - Scrub Production' : 'Scrub Production';
+    $appName = $appGeneralSettings['app_name'] ?? 'Scrub Production';
+    echo htmlspecialchars($pageTitle ? $pageTitle . ' - ' . $appName : $appName, ENT_QUOTES, 'UTF-8');
     ?>
   </title>
   <!-- Google Font: Source Sans Pro -->
@@ -237,7 +240,7 @@ $pageLabels = [
               $requiredPermission = auth_page_permission($requestedPage);
               if ($requiredPermission !== null && !auth_can($requiredPermission)) {
                 http_response_code(403);
-                echo '<div class="alert alert-danger">Na túto stránku nemáte oprávnenie.</div>';
+                echo '<div class="alert alert-danger">' . ($requestedPage === 'social_calendar' ? 'You do not have permission to access this calendar.' : 'Na túto stránku nemáte oprávnenie.') . '</div>';
               } else {
                 include $pageFile;
               }

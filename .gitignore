@@ -69,3 +69,11 @@ TODO
 test.html
 ad.js
 /.cache/
+
+# Machine-local credentials must never be committed.
+/config/database.local.php
+.env
+.env.*
+!.env.example
+# This bootstrap now reads credentials from outside the web root.
+!/includes/conn.php

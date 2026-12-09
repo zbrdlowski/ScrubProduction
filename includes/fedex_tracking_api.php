@@ -1,15 +1,11 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/app_settings_store.php';
+
 function fedexConfigValue(string $key, string $default = ''): string
 {
-  $value = getenv($key);
-  if ($value === false && isset($_SERVER[$key])) {
-    $value = $_SERVER[$key];
-  }
-
-  $value = trim((string) $value);
-  return $value !== '' ? $value : $default;
+  return appSettingsStore()->fedexValue($key, $default);
 }
 
 function fedexApiBaseUrl(): string
@@ -29,6 +25,15 @@ function fedexApiBaseUrl(): string
 
 function fedexHttpRequest(string $method, string $url, array $headers, ?string $body = null, int $timeout = 35): array
 {
+  if (!appSettingsStore()->integrationEnabled('fedex')) {
+    throw new RuntimeException('FedEx integration is disabled for this environment.');
+  }
+  $urlParts = parse_url($url);
+  if (($urlParts['scheme'] ?? '') !== 'https'
+      || !in_array($urlParts['host'] ?? '', ['apis.fedex.com', 'apis-sandbox.fedex.com'], true)
+      || isset($urlParts['user']) || isset($urlParts['pass']) || isset($urlParts['port'])) {
+    throw new RuntimeException('Invalid FedEx API endpoint.');
+  }
   $connectTimeout = max(5, min(120, (int) fedexConfigValue('FEDEX_CONNECT_TIMEOUT', '20')));
   $requestTimeout = max($connectTimeout + 5, min(300, (int) fedexConfigValue('FEDEX_HTTP_TIMEOUT', (string) $timeout)));
   $forceIpv4 = in_array(strtolower(fedexConfigValue('FEDEX_FORCE_IPV4', '1')), ['1', 'true', 'yes', 'on'], true);
@@ -72,6 +77,7 @@ function fedexHttpRequest(string $method, string $url, array $headers, ?string $
       'content' => $body ?? '',
       'timeout' => $requestTimeout,
       'ignore_errors' => true,
+      'follow_location' => 0,
     ],
   ]);
 

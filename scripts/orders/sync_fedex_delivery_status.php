@@ -5,6 +5,8 @@ $isCli = PHP_SAPI === 'cli';
 if (!$isCli) {
   session_start();
   header('Content-Type: application/json; charset=utf-8');
+  require_once dirname(__DIR__, 2) . '/includes/conn.php';
+  require_once dirname(__DIR__, 2) . '/includes/auth.php';
   if (!auth_can('orders.shipping')) {
     http_response_code(403);
     echo json_encode(['ok' => false, 'error' => 'No permission'], JSON_UNESCAPED_UNICODE);
@@ -22,7 +24,7 @@ function fedexSyncOut(array $payload, bool $isCli, int $statusCode = 200): void
     http_response_code($statusCode);
   }
   echo json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT) . ($isCli ? PHP_EOL : '');
-  exit;
+  exit($isCli && $statusCode >= 400 ? 1 : 0);
 }
 
 function fedexSyncOptions(bool $isCli): array
@@ -287,6 +289,9 @@ function fedexSyncMarkOrderDelivered(mysqli $conn, int $orderId, int $actorUserI
 }
 
 try {
+  if (!appSettingsStore()->integrationEnabled('fedex')) {
+    fedexSyncOut(['ok' => true, 'skipped' => true, 'message' => 'FedEx integration is disabled for this environment.'], $isCli);
+  }
   /** @var mysqli $conn */
   fedexSyncAssertSchema($conn);
   $options = fedexSyncOptions($isCli);

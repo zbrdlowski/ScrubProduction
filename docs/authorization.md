@@ -71,6 +71,7 @@ directory traversal before including a page file.
 
 ### Current permission groups
 
+- `social_calendar.manage` — the shared Social Media Calendar (view, create, edit and delete posts);
 - `orders.view`, `orders.work`, `orders.manage`, `orders.financial`,
   `orders.shipping`, `orders.admin`, `orders.export_reset`;
 - `custom_orders.view`, `custom_orders.work`, `custom_orders.manage`,
@@ -106,6 +107,41 @@ Resolution order is:
 If the authorization tables have not yet been installed, Accounting and access
 administration temporarily use their former legacy rules. This allows a staged
 deployment without locking existing users out.
+
+## Social Media Calendar deployment
+
+Run `db/social_calendar.sql` after installing the central authorization tables.
+It creates the shared post table, registers the English permission under **Social Media**,
+and grants it to the Administrator role. Legacy level `900` also has access.
+The migration can be rerun without deleting posts or changing individual overrides.
+
+In **Admin → User Permissions**, select an employee and allow
+`social_calendar.manage` to grant access, or deny it to revoke role-based access.
+The sidebar link, `index.php?page=social_calendar`, the included page and every API
+request enforce this permission. All permitted users manage the same calendar.
+
+The English calendar supports multiple posts per day, platform/status filters,
+editable publication date and optional time, content format, caption, notes,
+media links and published-post links. Statuses are Idea, In progress, Created,
+Uploaded, Scheduled and Published. Each post has a labelled status color; a day's
+background uses the least advanced visible post's status. Dates and times are
+wall-clock values in Europe/Bratislava. The calendar records plans and workflow
+status; it does not upload, schedule or publish through social-network APIs.
+Concurrent edits/deletes reject stale versions, and all writes require a session CSRF token.
+
+For existing installations, also run `db/social_calendar_tasks.sql`. It makes the
+publication date nullable to support the shared **Tasks & ideas** panel. New
+installations already include this in `db/social_calendar.sql`. On desktop the
+calendar and panel share the available content width in an 85:15 ratio; on small
+screens the panel appears above the calendar. Tasks expand to show details and
+can be edited, deleted or planned through the form. Dragging a task onto a day
+atomically assigns that date to the same record and opens it for final edits.
+Its workflow status is preserved: placing a task on the calendar does not mean
+it has been scheduled in a social network. Tasks use `social_calendar.manage`.
+Calendar posts can also be dragged to another day or back into the Tasks & ideas
+panel, including an empty panel. These moves preserve the post ID, status, time
+and content and reject stale edits. **Move to ideas** in the post form saves any
+current edits while returning the post to the panel, including on mobile.
 
 ## Adding another module
 
