@@ -6,7 +6,7 @@
   const el = id => document.getElementById('sc-' + id);
   const form = el('form');
   const dialog = el('dialog');
-  const fields = ['title', 'publish_date', 'publish_time', 'platform', 'content_type', 'status', 'caption', 'notes', 'asset_url', 'published_url'];
+  const fields = ['title', 'publish_date', 'publish_time', 'platform', 'content_type', 'status', 'caption', 'notes', 'asset_url', 'published_url', 'thumbnail_url'];
   const statusOrder = Object.keys(config.statuses);
   const statusHelp = {
     idea: 'An idea or brief waiting for production.',
@@ -58,6 +58,59 @@
     if (!response.ok || !payload.ok) throw new Error(payload.error || 'The operation could not be completed.');
     return payload;
   }
+  function safeLink(value) {
+    try {
+      const url = new URL(value);
+      return ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password ? url.href : '';
+    } catch (_) { return ''; }
+  }
+  function publishedLink(post) {
+    const url = safeLink(post.published_url);
+    if (!url) return null;
+    const link = node('a', 'sc-published-link');
+    link.href = url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.draggable = false;
+    link.title = 'Open published post in a new tab';
+    link.setAttribute('aria-label', 'Open ' + post.title + ' in a new tab');
+    const asset = safeLink(post.asset_url);
+    const imageUrl = safeLink(post.thumbnail_url) || (asset && /\.(?:png|jpe?g|webp|gif|avif)$/i.test(new URL(asset).pathname) ? asset : '');
+    if (imageUrl) {
+      const image = node('img', 'sc-post-thumbnail');
+      image.alt = 'Preview of ' + post.title;
+      image.loading = 'lazy';
+      image.decoding = 'async';
+      image.referrerPolicy = 'no-referrer';
+      image.draggable = false;
+      image.addEventListener('error', () => image.remove(), {once: true});
+      image.src = imageUrl;
+      link.append(image);
+    }
+    const action = node('span', 'sc-open-post');
+    action.setAttribute('aria-hidden', 'true');
+    const fallback = node('span', 'sc-platform-fallback', '↗');
+    action.append(fallback);
+    const platformIcons = {
+      facebook: 'facebook', tiktok: 'tiktok', instagram: 'instagram', whatsapp: 'whatsapp',
+      linkedin: 'linkedin', snapchat: 'snapchat', pinterest: 'pinterest', youtube: 'youtube',
+      spotify: 'spotify', messenger: 'messenger', telegram: 'telegram',
+      whatsapp_business: 'whatsapp-business', 'whatsapp-business': 'whatsapp-business'
+    };
+    const iconName = Object.prototype.hasOwnProperty.call(platformIcons, post.platform) ? platformIcons[post.platform] : '';
+    if (iconName) {
+      const icon = node('img', 'sc-platform-icon');
+      icon.alt = '';
+      icon.draggable = false;
+      icon.hidden = true;
+      icon.addEventListener('load', () => { icon.hidden = false; fallback.hidden = true; }, {once: true});
+      icon.addEventListener('error', () => { icon.remove(); fallback.hidden = false; }, {once: true});
+      icon.src = 'images/icons/' + iconName + '.png';
+      action.append(icon);
+    }
+    link.append(action);
+    return link;
+  }
   function render() {
     el('month').textContent = monthLabel(month);
     const visible = posts.filter(post => (!el('platform-filter').value || post.platform === el('platform-filter').value)
@@ -98,15 +151,19 @@
       add.append(node('span', 'sc-day-number', day), node('span', 'sc-day-plus', '+'));
       td.append(add);
       dayPosts.forEach(post => {
-        const button = node('button', 'sc-event sc-status-' + post.status);
-        button.type = 'button';
+        const button = node('div', 'sc-event sc-status-' + post.status);
         button.dataset.postId = post.id;
         button.draggable = true;
         const detail = (post.publish_time || 'Time TBD') + ' · ' + config.platforms[post.platform];
         const status = config.content_types[post.content_type] + ' · ' + config.statuses[post.status];
         button.title = post.title + '\n' + detail + '\n' + status;
-        button.setAttribute('aria-label', 'Edit ' + post.title + ', ' + detail + ', ' + status);
-        button.append(node('span', 'sc-event-title', post.title), node('span', 'sc-event-detail', detail), node('span', 'sc-event-status', status));
+        const edit = node('button', 'sc-event-edit');
+        edit.type = 'button';
+        edit.setAttribute('aria-label', 'Edit ' + post.title + ', ' + detail + ', ' + status);
+        edit.append(node('span', 'sc-event-title', post.title), node('span', 'sc-event-detail', detail), node('span', 'sc-event-status', status));
+        button.append(edit);
+        const link = publishedLink(post);
+        if (link) button.append(link);
         td.append(button);
       });
     }
@@ -133,6 +190,8 @@
       if (task.caption) body.append(node('p', '', task.caption));
       if (task.notes) body.append(node('p', 'sc-muted', task.notes));
       if (!task.caption && !task.notes) body.append(node('p', 'sc-muted', 'No details yet. Use Edit to add your brief.'));
+      const link = publishedLink(task);
+      if (link) body.append(link);
       const actions = node('div', 'sc-task-actions');
       ['Edit', 'Plan'].forEach(label => {
         const button = node('button', 'btn sc-subtle', label);
@@ -251,6 +310,7 @@
     finally { setBusy(false); }
   });
   el('days').addEventListener('click', event => {
+    if (event.target.closest('a')) return;
     const postButton = event.target.closest('[data-post-id]');
     if (postButton) {
       const post = posts.find(item => item.id === Number(postButton.dataset.postId));
@@ -294,6 +354,7 @@
   });
   el('tasks').addEventListener('dragend', () => { draggedTask = null; clearDrag(); });
   el('days').addEventListener('dragstart', event => {
+    if (event.target.closest('a')) { event.preventDefault(); return; }
     const item = event.target.closest('[data-post-id]');
     if (!item || planning || busy || !loaded) { event.preventDefault(); return; }
     draggedTask = posts.find(post => post.id === Number(item.dataset.postId));

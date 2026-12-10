@@ -26,7 +26,7 @@ function sc_ready(PDO $pdo): bool
 {
     try {
         $pdo->query('SELECT id, title, platform, content_type, publish_date, publish_time, status,
-            caption, notes, asset_url, published_url, created_by, updated_by, version, created_at, updated_at
+            caption, notes, asset_url, published_url, thumbnail_url, created_by, updated_by, version, created_at, updated_at
             FROM social_calendar_posts LIMIT 0');
         return true;
     } catch (PDOException $e) {
@@ -80,7 +80,7 @@ function sc_validate(array $data): array
     $post['publish_time'] = $time === '' ? null : $time . ':00';
     $post['caption'] = sc_text($data['caption'] ?? '', 'Caption', 10000);
     $post['notes'] = sc_text($data['notes'] ?? '', 'Notes', 10000);
-    foreach (['asset_url', 'published_url'] as $field) {
+    foreach (['asset_url', 'published_url', 'thumbnail_url'] as $field) {
         $url = sc_text($data[$field] ?? '', 'Link', 2000);
         if ($url !== '' && (!filter_var($url, FILTER_VALIDATE_URL) || !in_array(strtolower((string) parse_url($url, PHP_URL_SCHEME)), ['http', 'https'], true))) {
             throw new SocialCalendarError('Links must be valid HTTP or HTTPS URLs.', 422);

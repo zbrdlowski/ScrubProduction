@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS social_calendar_posts (
     notes TEXT NOT NULL,
     asset_url VARCHAR(2000) NOT NULL DEFAULT '',
     published_url VARCHAR(2000) NOT NULL DEFAULT '',
+    thumbnail_url VARCHAR(2000) NOT NULL DEFAULT '',
     created_by INT NOT NULL,
     updated_by INT NOT NULL,
     version INT UNSIGNED NOT NULL DEFAULT 1,

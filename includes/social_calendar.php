@@ -94,6 +94,9 @@ $scJsVersion = substr(hash_file('sha256', __DIR__ . '/../scripts/social_calendar
           <div><label for="sc-asset">Media / asset link</label><input id="sc-asset" type="url" class="form-control" name="asset_url" maxlength="2000" placeholder="https://…"></div>
           <div><label for="sc-link">Published post link</label><input id="sc-link" type="url" class="form-control" name="published_url" maxlength="2000" placeholder="https://…"></div>
         </div>
+        <label for="sc-thumbnail">Thumbnail URL <span class="sc-muted">(optional)</span></label>
+        <input id="sc-thumbnail" type="url" class="form-control" name="thumbnail_url" maxlength="2000" placeholder="https://…/cover.jpg" aria-describedby="sc-thumbnail-help">
+        <p id="sc-thumbnail-help" class="sc-muted sc-field-help">Use a direct image URL for the reel cover. The thumbnail opens your published post in a new tab. A direct image in Media / asset link is also supported.</p>
         <label for="sc-notes">Internal notes</label><textarea id="sc-notes" class="form-control" name="notes" rows="2" maxlength="10000" placeholder="Brief, next steps or feedback for your team…"></textarea>
         <p id="sc-meta" class="sc-muted sc-field-help"></p>
         <div id="sc-delete-confirm" class="sc-delete-confirm" hidden><p>Delete this post? This cannot be undone.</p><button type="button" class="btn btn-danger" id="sc-delete-yes">Delete post</button> <button type="button" class="btn sc-subtle" id="sc-delete-no">Keep post</button></div>

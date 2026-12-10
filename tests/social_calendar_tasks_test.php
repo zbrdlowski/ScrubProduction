@@ -17,7 +17,7 @@ function taskFails(callable $fn, int $code): void {
     try { $fn(); } catch (SocialCalendarError $e) { taskCheck($e->getCode() === $code, 'Expected failure ' . $code); return; }
     throw new RuntimeException('Expected failure ' . $code);
 }
-$data = ['title' => 'Launch reel', 'platform' => 'instagram', 'content_type' => 'reel', 'status' => 'idea', 'caption' => 'Caption', 'notes' => 'Shoot on location.', 'asset_url' => 'https://example.com/asset'];
+$data = ['title' => 'Launch reel', 'platform' => 'instagram', 'content_type' => 'reel', 'status' => 'idea', 'caption' => 'Caption', 'notes' => 'Shoot on location.', 'asset_url' => 'https://example.com/asset', 'thumbnail_url' => 'https://example.com/cover.jpg'];
 $id = sc_mutate($pdo, 701, 'save_task', $data)['id'];
 $result = sc_read($pdo, ['month' => '2026-12']);
 taskCheck(count($result['tasks']) === 1 && !$result['posts'], 'Undated task is listed only in the sidebar.');
@@ -55,6 +55,8 @@ taskFails(fn() => sc_mutate($pdo, 701, 'move_post', ['id' => $id, 'version' => 5
 sc_mutate($pdo, 702, 'move_post', ['id' => $id, 'version' => 5, 'publish_date' => null]);
 $returned = sc_read($pdo, ['month' => '2026-12'])['tasks'][0];
 taskCheck($returned['id'] === $id && $returned['publish_time'] === '14:30' && $returned['status'] === 'scheduled' && $returned['notes'] === $post['notes'], 'Return to ideas retains the same record and all details.');
+taskCheck($returned['thumbnail_url'] === $data['thumbnail_url'], 'Cover image survives creation, edits and moving back to ideas.');
+taskFails(fn() => sc_mutate($pdo, 701, 'save_task', array_replace($data, ['thumbnail_url' => 'javascript:alert(1)'])), 422);
 taskFails(fn() => sc_mutate($pdo, 701, 'move_post', ['id' => $id, 'version' => 6, 'publish_date' => null]), 409);
 sc_mutate($pdo, 702, 'save_task', array_replace($returned, ['title' => 'Edited after return']));
 sc_mutate($pdo, 702, 'plan_task', ['id' => $id, 'version' => 7, 'publish_date' => '2026-12-28']);

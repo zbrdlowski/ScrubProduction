@@ -76,6 +76,23 @@
 .sc-is-today .sc-day-number { background:#8361d5; border-radius:5px; color:#fff; font-weight:700; }
 .sc-event { width:100%; display:block; text-align:left; background:var(--sc-card-bg); border:1px solid var(--sc-color); border-left:3px solid var(--sc-color); border-radius:5px; padding:7px 8px; margin:3px 0; color:var(--sc-card-text,#f1f5f9); font-size:12px; line-height:1.4; overflow:hidden; }
 .sc-event:hover,.sc-task:hover { box-shadow:inset 0 0 0 999px #ffffff0a; }
+.sc-event-edit { display:block; width:100%; padding:0; border:0; background:transparent; color:inherit; font:inherit; text-align:left; cursor:grab; }
+.sc-published-link { display:block; margin-top:8px; border:0; border-radius:4px; overflow:hidden; color:var(--sc-card-text,#f1f5f9); text-decoration:none; }
+.sc-published-link:hover,.sc-published-link:focus { color:var(--sc-card-text,#f1f5f9); text-decoration:none; }
+.sc-published-link:focus-visible { outline:2px solid currentColor; outline-offset:3px; }
+.sc-post-thumbnail { display:block; width:100%; height:100px; object-fit:cover; background:#0002; }
+.sc-open-post { display:block; padding:6px; font-size:11px; font-weight:600; text-align:center; }
+.sc-open-post { display:flex; align-items:center; justify-content:center; min-height:36px; }
+.sc-platform-icon { display:block; width:26px; height:26px; object-fit:contain; }
+.sc-platform-fallback { font-size:24px; line-height:26px; }
+.sc-event { container-type:inline-size; container-name:post-card; display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.sc-event>.sc-published-link { width:100%; margin-top:0; }
+@container post-card (min-width:170px) {
+  .sc-event>.sc-event-edit { flex:1; min-width:0; width:auto; }
+  .sc-event>.sc-published-link { flex:0 0 72px; width:72px; }
+  .sc-event .sc-post-thumbnail { height:60px; }
+  .sc-event .sc-open-post { padding:5px 3px; font-size:10px; }
+}
 .sc-event-title { display:block; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .sc-event-detail,.sc-event-status { display:block; font-size:10px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .sc-event-detail { color:var(--sc-card-muted,#dbe4ed); margin:3px 0; }.sc-event-status { color:var(--sc-card-status,var(--sc-color)); }

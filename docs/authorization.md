@@ -143,6 +143,13 @@ panel, including an empty panel. These moves preserve the post ID, status, time
 and content and reject stale edits. **Move to ideas** in the post form saves any
 current edits while returning the post to the panel, including on mobile.
 
+For existing installations run `db/social_calendar_thumbnails.sql` for the optional
+`thumbnail_url` field. Cards with a published post URL show **Open post** in a new
+tab. An optional direct cover-image URL (or a direct image in the media/asset URL)
+adds a clickable thumbnail. Unavailable images fall back to the link. Links and
+image sources accept HTTP/HTTPS only; opening a link does not open the edit form
+or start dragging a card. Instagram page URLs are not image URLs and are not scraped.
+
 ## Adding another module
 
 1. Add stable permission keys to `auth_permissions`, for example
