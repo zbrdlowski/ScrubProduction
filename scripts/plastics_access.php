@@ -49,6 +49,7 @@ $plasticsPermissionMap = [
     'upload_csv.php' => 'plastics.manage',
     'archive_data.php' => 'administration.warehouse_maintenance',
     'process_archive.php' => 'administration.warehouse_maintenance',
+    'warehouse_fiscal_rollover.php' => 'administration.warehouse_fiscal_rollover',
     'get_suppliers.php' => 'plastics.manage',
     'download_log.php' => 'plastics.manage',
     'sanitize_order_sql_dumps.php' => 'plastics.manage',

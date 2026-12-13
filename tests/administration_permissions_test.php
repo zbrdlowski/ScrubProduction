@@ -19,10 +19,12 @@ $endpoints = [
     'scripts/settings/delete_product_spec_option.php', 'scripts/settings/insert_status_definition.php',
     'scripts/settings/update_status_definition.php', 'scripts/settings/delete_status_definition.php',
     'scripts/process_archive.php', 'scripts/cleanup_empty_shelves.php', 'scripts/archive_data.php',
+    'scripts/warehouse_fiscal_rollover.php',
 ];
 
 // Child requests use the disposable database and never include the app's connector.
-if (($argv[1] ?? '') === 'endpoint' || ($argv[1] ?? '') === 'guard') {
+$mode = $argv[1] ?? '';
+if (in_array($mode, ['endpoint', 'guard', 'rollover_csrf', 'rollover_get', 'rollover_year', 'rollover'], true)) {
     $database = (string) getenv('DARKSCRUB_ADMIN_TEST_DATABASE');
     if (!preg_match('/^darkscrub_admin_test_[a-f0-9]{12}$/', $database)) {
         throw new RuntimeException('Disposable test database required.');
@@ -35,11 +37,14 @@ if (($argv[1] ?? '') === 'endpoint' || ($argv[1] ?? '') === 'guard') {
     $stmt = $pdo->prepare('SELECT permission FROM employees WHERE id = ?');
     $stmt->execute([$userId]);
     $_SESSION = $userId > 0 ? ['user_id' => $userId, 'permission' => (int) $stmt->fetchColumn()] : [];
-    $_SERVER['REQUEST_METHOD'] = 'POST';
+    $_SERVER['REQUEST_METHOD'] = $mode === 'rollover_get' ? 'GET' : 'POST';
     $_SERVER['SCRIPT_FILENAME'] = dirname(__DIR__) . '/' . $path;
     $_POST = ['id' => 1, 'description' => 'Must not write', 'period' => '1 DAY'];
-    $guardOnly = $argv[1] === 'guard';
-    $expected = $guardOnly ? 200 : 403;
+    $_SESSION['warehouse_fiscal_rollover_token'] = 'rollover-session-token';
+    $_POST['csrf_token'] = $mode === 'rollover_csrf' ? 'incorrect-token' : 'rollover-session-token';
+    $_POST['closing_year'] = $mode === 'rollover_year' ? '2026_backup' : '2026';
+    $guardOnly = $mode === 'guard';
+    $expected = ['guard' => 200, 'rollover_get' => 405, 'rollover_year' => 400, 'rollover' => 200][$mode] ?? 403;
     http_response_code(200);
     register_shutdown_function(static function () use ($expected): void {
         if (http_response_code() !== $expected || error_get_last() !== null) {
@@ -65,9 +70,11 @@ function adminCheck(bool $condition, string $message): void
 }
 function adminMigrate(PDO $pdo): void
 {
-    $migration = file_get_contents(dirname(__DIR__) . '/db/administration_permissions.sql');
-    foreach (explode(';', $migration) as $sql) {
-        if (trim($sql) !== '') { $pdo->exec($sql); }
+    foreach (['administration_permissions.sql', 'warehouse_fiscal_rollover_permission.sql'] as $file) {
+        $migration = file_get_contents(dirname(__DIR__) . '/db/' . $file);
+        foreach (explode(';', $migration) as $sql) {
+            if (trim($sql) !== '') { $pdo->exec($sql); }
+        }
     }
 }
 function adminGrantSnapshot(PDO $pdo): array
@@ -77,7 +84,7 @@ function adminGrantSnapshot(PDO $pdo): array
         $pdo->query('SELECT * FROM auth_employee_overrides ORDER BY employee_id, permission_id')->fetchAll(PDO::FETCH_ASSOC),
     ];
 }
-function adminRunChild(string $mode, string $path, int $user): void
+function adminRunChild(string $mode, string $path, int $user): string
 {
     $process = proc_open([PHP_BINARY, '-n', '-d', 'extension_dir=' . ini_get('extension_dir'),
         '-d', 'extension=pdo_mysql', __FILE__, $mode, $path, (string) $user],
@@ -89,6 +96,7 @@ function adminRunChild(string $mode, string $path, int $user): void
     fclose($pipes[1]);
     fclose($pipes[2]);
     adminCheck(proc_close($process) === 0, $path . ': ' . $output . $error);
+    return $output;
 }
 
 $source = adminTestConnect($db, $db['database']);
@@ -119,20 +127,29 @@ try {
     adminCheck(!administrationPageAllowed('cleanup'), 'Pre-migration warehouse deny must be preserved.');
     $_SESSION = ['user_id' => 706, 'permission' => 100];
     adminCheck(administrationPageAllowed('cleanup'), 'Pre-migration warehouse allow must be preserved.');
+    adminCheck(!administrationPageAllowed('warehouse_fiscal_rollover'), 'Warehouse maintenance access alone does not grant rollover access.');
+    $_SESSION = ['user_id' => 708, 'permission' => 900];
+    adminCheck(administrationPageAllowed('warehouse_fiscal_rollover'), 'Superadmin can open the rollover before the permission is installed.');
+    putenv('DARKSCRUB_ADMIN_TEST_DATABASE=' . $database);
+    adminRunChild('rollover_get', 'scripts/warehouse_fiscal_rollover.php', 708);
+    adminRunChild('endpoint', 'scripts/warehouse_fiscal_rollover.php', 706);
 
     adminMigrate($pdo);
     $permissions = $pdo->query("SELECT permission_key,id FROM auth_permissions WHERE module_key='Administration' AND permission_key LIKE 'administration.%'")->fetchAll(PDO::FETCH_KEY_PAIR);
-    adminCheck(count($permissions) === 3, 'Register exactly three independent permissions.');
+    adminCheck(count($permissions) === 4, 'Register four independent administration permissions.');
     $controls = (int) $permissions['administration.controls'];
     $policies = (int) $permissions['administration.status_policies'];
     $maintenance = (int) $permissions['administration.warehouse_maintenance'];
+    $rollover = (int) $permissions['administration.warehouse_fiscal_rollover'];
+    adminCheck((int) $pdo->query("SELECT COUNT(*) FROM auth_role_permissions WHERE permission_id=$rollover")->fetchColumn() === 0, 'Rollover requires an explicit grant for ordinary roles.');
     adminCheck($pdo->query("SELECT effect FROM auth_employee_overrides WHERE employee_id=701 AND permission_id=$controls")->fetchColumn() === 'allow', 'Preserve existing Controls access.');
     adminCheck($pdo->query("SELECT effect FROM auth_employee_overrides WHERE employee_id=705 AND permission_id=$maintenance")->fetchColumn() === 'deny', 'Copy warehouse deny.');
     adminCheck($pdo->query("SELECT effect FROM auth_employee_overrides WHERE employee_id=706 AND permission_id=$maintenance")->fetchColumn() === 'allow', 'Copy warehouse allow.');
 
     // Simulate saved user choices, including reverting a migrated allow to inherit.
     $pdo->exec("DELETE FROM auth_employee_overrides WHERE employee_id=701 AND permission_id=$controls");
-    $pdo->exec("INSERT INTO auth_employee_overrides (employee_id,permission_id,effect) VALUES (702,$controls,'deny'),(702,$policies,'deny'),(702,$maintenance,'deny'),(703,$controls,'allow'),(703,$maintenance,'allow') ON DUPLICATE KEY UPDATE effect=VALUES(effect)");
+    $pdo->exec("INSERT INTO auth_role_permissions (role_id,permission_id) VALUES (1,$rollover)");
+    $pdo->exec("INSERT INTO auth_employee_overrides (employee_id,permission_id,effect) VALUES (702,$controls,'deny'),(702,$policies,'deny'),(702,$maintenance,'deny'),(702,$rollover,'deny'),(703,$controls,'allow'),(703,$maintenance,'allow'),(710,$rollover,'allow') ON DUPLICATE KEY UPDATE effect=VALUES(effect)");
     $snapshot = adminGrantSnapshot($pdo);
     adminMigrate($pdo);
     adminCheck(adminGrantSnapshot($pdo) === $snapshot, 'Rerunning must preserve allow, deny and inherit choices.');
@@ -145,10 +162,10 @@ try {
     // A fresh connection models the next HTTP request, without the auth request cache.
     $migrationConnection = $pdo;
     $pdo = adminTestConnect($db, $database);
-    $pages = ['controlls', 'status_policies', 'cleanup'];
-    $expected = [701 => [false,true,false], 702 => [false,false,false], 703 => [true,false,true],
-        704 => [false,false,true], 705 => [true,true,false], 706 => [false,false,true],
-        707 => [true,true,false], 708 => [true,true,true], 709 => [true,true,true], 710 => [false,false,false]];
+    $pages = ['controlls', 'status_policies', 'cleanup', 'warehouse_fiscal_rollover'];
+    $expected = [701 => [false,true,false,false], 702 => [false,false,false,false], 703 => [true,false,true,false],
+        704 => [false,false,true,false], 705 => [true,true,false,false], 706 => [false,false,true,false],
+        707 => [true,true,false,false], 708 => [true,true,true,true], 709 => [true,true,true,true], 710 => [false,false,false,true]];
     foreach ($expected as $user => $access) {
         $_SESSION = ['user_id' => $user, 'permission' => (int) $pdo->query('SELECT permission FROM employees WHERE id=' . $user)->fetchColumn()];
         foreach ($pages as $i => $page) {
@@ -163,7 +180,7 @@ try {
     adminCheck(auth_page_permission('controlls_product_specs') === 'administration.controls', 'Protect the old Controls page alias.');
 
     $_SESSION = ['user_id' => 702, 'permission' => 500];
-    foreach (['controlls','controlls_product_specs','status_policies','cleanup'] as $page) {
+    foreach (['controlls','controlls_product_specs','status_policies','cleanup','warehouse_fiscal_rollover'] as $page) {
         http_response_code(200);
         ob_start();
         require dirname(__DIR__) . '/includes/' . $page . '.php';
@@ -176,20 +193,95 @@ try {
     ob_start();
     require dirname(__DIR__) . '/includes/access_admin.php';
     $html = ob_get_clean();
-    foreach (['System Controls','Status Policies','Warehouse Maintenance'] as $label) {
+    foreach (['System Controls','Status Policies','Warehouse Maintenance','Uzávierka fiškálneho obdobia skladu'] as $label) {
         adminCheck(strpos($html, $label) !== false, 'Permission visible in User Permissions: ' . $label);
     }
     foreach ([$controls => 'allow', $policies => 'inherit', $maintenance => 'allow'] as $id => $effect) {
         adminCheck(strpos($html, 'name="overrides[' . $id . ']" value="' . $effect . '" checked') !== false, 'Saved override reflected in User Permissions.');
     }
 
-    putenv('DARKSCRUB_ADMIN_TEST_DATABASE=' . $database);
     foreach ($endpoints as $path) {
         adminRunChild('endpoint', $path, 702);
         adminRunChild('endpoint', $path, 0);
     }
     adminRunChild('guard', 'insert_position.php', 703);
     adminRunChild('guard', 'scripts/process_archive.php', 703);
+
+    $endpoint = 'scripts/warehouse_fiscal_rollover.php';
+    adminRunChild('endpoint', $endpoint, 703);
+    adminRunChild('rollover_csrf', $endpoint, 710);
+    adminRunChild('rollover_get', $endpoint, 710);
+    adminRunChild('rollover_year', $endpoint, 710);
+
+    require_once dirname(__DIR__) . '/includes/inventory_movement_archive.php';
+    $pdo->exec('CREATE TABLE archive_inventory_movements (id INT AUTO_INCREMENT PRIMARY KEY, order_id VARCHAR(50),
+        item_name VARCHAR(50), shelf_name VARCHAR(30), quantity INT, movement_type VARCHAR(10), operator VARCHAR(50),
+        `timestamp` DATETIME, INDEX (`timestamp`)) ENGINE=InnoDB');
+    $pdo->exec('CREATE TABLE inventory_movements LIKE archive_inventory_movements');
+    $pdo->exec('CREATE TABLE archive_inventory_movements_2025 LIKE archive_inventory_movements');
+    $pdo->exec('CREATE TABLE archive_inventory_movements_2030_backup (id INT)');
+    $pdo->exec("INSERT INTO archive_inventory_movements (order_id) VALUES ('already archived')");
+    $pdo->exec("INSERT INTO inventory_movements (order_id, `timestamp`) VALUES ('recent', '2026-12-31'), ('older', '2020-01-01')");
+
+    $pdo->exec("CREATE TRIGGER test_stop_delete BEFORE DELETE ON inventory_movements FOR EACH ROW
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Test rollback'");
+    try {
+        rollOverInventoryMovementArchive($pdo, 2026, static function (): void {});
+        adminCheck(false, 'A failed delete must stop the rollover.');
+    } catch (PDOException $e) {
+        adminCheck($e->getCode() === '45000', 'The fixture rejected the delete.');
+    }
+    $pdo->exec('DROP TRIGGER test_stop_delete');
+    adminCheck((int) $pdo->query('SELECT COUNT(*) FROM inventory_movements')->fetchColumn() === 2, 'Failed delete retains both live movements.');
+    adminCheck((int) $pdo->query('SELECT COUNT(*) FROM archive_inventory_movements')->fetchColumn() === 1, 'Failed delete also rolls back the copy.');
+    adminCheck(inventoryMovementYearlyArchives($pdo) === [2025 => 'archive_inventory_movements_2025'], 'A failed move does not publish an annual archive.');
+
+    try {
+        rollOverInventoryMovementArchive($pdo, 2026, static function (string $message) use ($pdo): void {
+            if (strpos($message, 'Presunuté pohyby:') === 0) {
+                $pdo->exec('CREATE TABLE archive_inventory_movements_2026 (id INT)');
+            }
+        });
+        adminCheck(false, 'A conflicting rename must stop the rollover.');
+    } catch (PDOException $e) {
+        adminCheck((int) $e->errorInfo[1] === 1050, 'The fixture rejected the rename because the annual name was taken.');
+    }
+    adminCheck((int) $pdo->query('SELECT COUNT(*) FROM archive_inventory_movements')->fetchColumn() === 3, 'If rename fails after commit, all movements remain searchable in the current archive.');
+    adminCheck((int) $pdo->query("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE()
+        AND TABLE_NAME LIKE 'archive!_inventory!_movements!_next!_%' ESCAPE '!'")->fetchColumn() === 0, 'Failed attempts remove the staged empty archive.');
+    $pdo->exec('DROP TABLE archive_inventory_movements_2026');
+    $pdo->exec("INSERT INTO inventory_movements (order_id, `timestamp`) VALUES ('after failure', '2026-12-31')");
+
+    $sessionToken = 'warehouse_fiscal_rollover_token';
+    $_SESSION = ['user_id' => 710, 'permission' => 100];
+    ob_start();
+    require dirname(__DIR__) . '/includes/warehouse_fiscal_rollover.php';
+    $html = ob_get_clean();
+    adminCheck(isset($_SESSION[$sessionToken]) && strpos($html, 'value="2026" required') !== false, 'Rollover page suggests the next closing year and provides a session token.');
+
+    $contender = adminTestConnect($db, $database);
+    withInventoryMovementArchiveLock($contender, static function () use ($endpoint): void {
+        $output = adminRunChild('rollover', $endpoint, 710);
+        adminCheck(json_decode(trim($output), true, 512, JSON_THROW_ON_ERROR)['type'] === 'error', 'A concurrent rollover fails before writing.');
+    });
+
+    $output = adminRunChild('rollover', $endpoint, 710);
+    $events = array_map(static function (string $line): array {
+        return json_decode($line, true, 512, JSON_THROW_ON_ERROR);
+    }, explode("\n", trim($output)));
+    adminCheck(array_column($events, 'type') === array_merge(array_fill(0, 6, 'progress'), ['success']), 'The endpoint emits all progress stages and the result.');
+    adminCheck(strpos(end($events)['message'], '2027') !== false, 'The endpoint confirms the opened period.');
+    adminCheck((int) $pdo->query('SELECT COUNT(*) FROM inventory_movements')->fetchColumn() === 0, 'All active movements were transferred.');
+    adminCheck((int) $pdo->query('SELECT COUNT(*) FROM archive_inventory_movements')->fetchColumn() === 0, 'The new current archive is empty.');
+    $orders = $pdo->query('SELECT order_id FROM archive_inventory_movements_2026 ORDER BY order_id')->fetchAll(PDO::FETCH_COLUMN);
+    adminCheck($orders === ['after failure', 'already archived', 'older', 'recent'], 'Retry after a rename failure archives every movement exactly once.');
+    adminCheck(array_keys(inventoryMovementYearlyArchives($pdo)) === [2025, 2026], 'History discovers the annual archive without backup tables.');
+
+    $pdo->exec("INSERT INTO inventory_movements (order_id) VALUES ('new period')");
+    $output = adminRunChild('rollover', $endpoint, 710);
+    adminCheck(strpos($output, '"type":"error"') !== false && strpos($output, 'už existuje') !== false, 'Retry rejects a year already archived.');
+    adminCheck($pdo->query('SELECT order_id FROM inventory_movements')->fetchColumn() === 'new period', 'Retry leaves new-period data in the live table.');
+
     echo "Administration permissions: $checks checks passed (disposable MySQL database).\n";
 } finally {
     putenv('DARKSCRUB_ADMIN_TEST_DATABASE');

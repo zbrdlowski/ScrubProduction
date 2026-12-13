@@ -131,6 +131,7 @@ function auth_page_permission(string $page): ?string
         'backup' => 'plastics.manage',
         'logs' => 'plastics.manage',
         'cleanup' => 'administration.warehouse_maintenance',
+        'warehouse_fiscal_rollover' => 'administration.warehouse_fiscal_rollover',
         'stock_movements' => 'plastics.reports',
         'archive_stock_movements' => 'plastics.reports',
         'shelf_utilization' => 'plastics.reports',
@@ -204,6 +205,12 @@ function auth_access_map(?int $employeeId = null, ?PDO $pdo = null): array
 function auth_can(string $permissionKey): bool
 {
     global $pdo;
+    // Keep emergency administrator access to the rollover independent of permission seeding.
+    if ($permissionKey === 'administration.warehouse_fiscal_rollover'
+        && (int) ($_SESSION['user_id'] ?? 0) > 0
+        && (int) ($_SESSION['permission'] ?? 0) === 900) {
+        return true;
+    }
     if (!auth_schema_ready($pdo instanceof PDO ? $pdo : null)) {
         return auth_legacy_can($permissionKey);
     }

@@ -6,6 +6,9 @@ if ((int) ($_SESSION['user_id'] ?? 0) <= 0 || !auth_can('administration.warehous
     return;
 }
 ?>
+<?php if (auth_can('administration.warehouse_fiscal_rollover')): ?>
+    <p><a class="btn btn-default" href="index.php?page=warehouse_fiscal_rollover">Fiškálna uzávierka skladu</a></p>
+<?php endif; ?>
 <style>@media (max-width: 768px) {
     .info-box {
         margin-bottom: 15px;    }

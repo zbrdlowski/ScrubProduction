@@ -82,6 +82,7 @@ $pageLabels = [
   'year_to_year_statistics' => 'Year to Year Statistics',
   'custom_orders' => 'Custom Orders',
   'cleanup' => 'Cleanup',
+  'warehouse_fiscal_rollover' => 'Fiškálna uzávierka skladu',
   'holidays' => 'Dovolenky',
   'chat' => 'Interný chat',
   'shoptet_order_download' => 'Shoptet Order Download',

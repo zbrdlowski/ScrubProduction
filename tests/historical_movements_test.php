@@ -32,6 +32,12 @@ if (($argv[1] ?? '') === '--render') {
         array_map(static function ($year) { return 'archive_inventory_movements_' . $year; }, range(2020, 2025)),
         ['archive_inventory_movements', 'inventory_movements']
     );
+    if (!empty($_GET['_new_archive'])) {
+        $tables[] = 'archive_inventory_movements_2026';
+        $pdo->exec('CREATE TABLE archive_inventory_movements_next_1234 (id INTEGER)');
+        $pdo->exec('CREATE TABLE archive_inventory_movements_2027_backup (id INTEGER)');
+        $pdo->exec('CREATE VIEW archive_inventory_movements_2028 AS SELECT 1 AS id');
+    }
     foreach ($tables as $table) {
         $pdo->exec("CREATE TABLE $table (id INTEGER PRIMARY KEY, operator TEXT, order_id TEXT, item_name TEXT,
             shelf_name TEXT, quantity INTEGER, movement_type TEXT, timestamp TEXT)");
@@ -144,6 +150,10 @@ hm_assert($xpath->query('//table[@id="example1"]/tbody/tr/td[8]')->item(0)->text
 $csv = hm_csv(hm_render($filters + ['export' => 'csv']));
 hm_assert(count($csv) === 9 && $csv[0][7] === 'Main Supplier', 'CSV exports the same filtered rows with supplier column.');
 hm_assert(count(array_unique(array_column(array_slice($csv, 1), 11))) === 8, 'CSV includes all eight sources.');
+$newArchiveFilters = $filters + ['_new_archive' => '1'];
+hm_assert(hm_rows(hm_render($newArchiveFilters)) === 9, 'Preview discovers the new annual base table without backups, staging tables or views.');
+$newArchiveCsv = hm_csv(hm_render($newArchiveFilters + ['export' => 'csv']));
+hm_assert(count($newArchiveCsv) === 10 && in_array('archive_inventory_movements_2026', array_column($newArchiveCsv, 11), true), 'CSV discovers the new annual table.');
 foreach (array_slice($csv, 1) as $row) {
     hm_assert(count($row) === 12 && $row[7] === $supplier && $row[3] === '00042' && $row[9] === '3', 'CSV retains text, barcode and quantity.');
     hm_assert($row[4] === "'=1+1" && $row[5] === "Description; with quotes \" and\nnew line", 'CSV escapes formula prefixes and round-trips quotes, delimiters and newlines.');

@@ -7,17 +7,7 @@ if (!isset($_SESSION['permission'])) {
     exit('Login required.');
 }
 
-// TABLES TO SEARCH
-$archiveTables = [
-    "archive_inventory_movements_2020",
-    "archive_inventory_movements_2021",
-    "archive_inventory_movements_2022",
-    "archive_inventory_movements_2023",
-    "archive_inventory_movements_2024",
-    "archive_inventory_movements_2025",
-    "archive_inventory_movements",
-    "inventory_movements"
-];
+require_once __DIR__ . '/inventory_movement_archive.php';
 
 // Main Supplier is the current value on the item card, including for archived movements.
 $selectedSupplier = is_string($_GET['main_supplier'] ?? null) ? $_GET['main_supplier'] : '';
@@ -96,6 +86,14 @@ $hasFilters = $selectedSupplier !== '' ||
     !empty($_GET['movement_type']);
 
 if ($hasFilters) {
+    $isMysql = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql';
+    if ($isMysql) {
+        $pdo->beginTransaction();
+        // Keep the current archive's name stable between discovery and the report query.
+        $pdo->query('SELECT 1 FROM archive_inventory_movements LIMIT 0')->closeCursor();
+    }
+    $archiveTables = array_merge(array_values(inventoryMovementYearlyArchives($pdo)),
+        ['archive_inventory_movements', 'inventory_movements']);
 
     // DISTINCT prevents identical duplicate item cards from repeating the same movement.
     // The source table and movement id keep genuinely separate movements distinct.
@@ -115,7 +113,7 @@ if ($hasFilters) {
                 i.description, 
                 i.color,
                 i.main_supplier
-            FROM $tbl a
+            FROM `$tbl` a
             LEFT JOIN items i ON i.barcode = a.item_name
             $whereSQL";
     }
@@ -130,7 +128,7 @@ if ($hasFilters) {
         $sql .= " LIMIT 5001";
     }
 
-    if ($exportCsv && $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql') {
+    if ($exportCsv && $isMysql) {
         $pdo->setAttribute(PDO::MYSQL_ATTR_USE_BUFFERED_QUERY, false);
     }
     $stmt = $pdo->prepare($sql);
@@ -162,11 +160,17 @@ if ($hasFilters) {
             ], ';', '"', '');
         }
         $stmt->closeCursor();
+        if ($isMysql) {
+            $pdo->commit();
+        }
         fclose($out);
         exit;
     }
 
     $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    if ($isMysql) {
+        $pdo->commit();
+    }
     $previewTruncated = count($rows) > 5000;
     if ($previewTruncated) {
         array_pop($rows);

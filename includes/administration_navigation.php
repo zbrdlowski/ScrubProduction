@@ -19,6 +19,7 @@ function administrationPages(): array
         'shoptet_order_download' => ['Operations', 'Shoptet Order Download', 'Generate a download link for Shoptet orders.', 'file-download'],
         'order_export_reset' => ['Operations', 'Order Export Reset', 'Clear the export state for selected orders.', 'undo-alt'],
         'cleanup' => ['Operations', 'Warehouse Maintenance', 'Archive stock movements and remove zero-quantity stock entries.', 'tools'],
+        'warehouse_fiscal_rollover' => ['Operations', 'Fiškálna uzávierka skladu', 'Uzavrite ročný archív pohybov a otvorte nové fiškálne obdobie.', 'calendar-check'],
     ];
 }
 
