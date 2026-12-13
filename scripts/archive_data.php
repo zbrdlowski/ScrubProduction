@@ -1,7 +1,17 @@
 <?php
- session_start();
-include('../includes/conn.php');
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
+if ((int) ($_SESSION['user_id'] ?? 0) <= 0) {
+    http_response_code(403);
+    exit('No permission for this Warehouse Maintenance action.');
+}
 require_once __DIR__ . '/plastics_access.php';
+if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+    http_response_code(405);
+    header('Allow: POST');
+    exit('Method not allowed');
+}
 
 /* Set the time period you want to archive (e.g., data older than 1 month)
 Valid formats to use

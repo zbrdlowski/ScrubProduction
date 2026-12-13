@@ -1,3 +1,11 @@
+<?php
+require_once __DIR__ . '/auth.php';
+if ((int) ($_SESSION['user_id'] ?? 0) <= 0 || !auth_can('administration.warehouse_maintenance')) {
+    http_response_code(403);
+    echo '<div class="alert alert-danger">You do not have permission to access this page.</div>';
+    return;
+}
+?>
 <style>@media (max-width: 768px) {
     .info-box {
         margin-bottom: 15px;    }

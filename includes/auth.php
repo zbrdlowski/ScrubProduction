@@ -32,6 +32,12 @@ function auth_legacy_can(string $permissionKey): bool
     if (in_array($permissionKey, ['access.manage', 'social_calendar.manage', 'settings.manage'], true)) {
         return $level === 900;
     }
+    if (in_array($permissionKey, ['administration.controls', 'administration.status_policies'], true)) {
+        return $level > 300;
+    }
+    if ($permissionKey === 'administration.warehouse_maintenance') {
+        return $level >= 500;
+    }
     if ($permissionKey === 'attendance.view_all') {
         return $level === 900 || (int) ($_SESSION['user_id'] ?? 0) === 21;
     }
@@ -86,6 +92,9 @@ function auth_page_permission(string $page): ?string
         'social_calendar' => 'social_calendar.manage',
         'app_settings' => 'settings.manage',
         'access_admin' => 'access.manage',
+        'controlls' => 'administration.controls',
+        'controlls_product_specs' => 'administration.controls',
+        'status_policies' => 'administration.status_policies',
         'accounting_payouts' => 'accounting.view',
         'accounting_paypal' => 'accounting.view',
         'accounting_tatra' => 'accounting.view',
@@ -121,7 +130,7 @@ function auth_page_permission(string $page): ?string
         'upload_csv' => 'plastics.manage',
         'backup' => 'plastics.manage',
         'logs' => 'plastics.manage',
-        'cleanup' => 'plastics.manage',
+        'cleanup' => 'administration.warehouse_maintenance',
         'stock_movements' => 'plastics.reports',
         'archive_stock_movements' => 'plastics.reports',
         'shelf_utilization' => 'plastics.reports',
@@ -200,6 +209,13 @@ function auth_can(string $permissionKey): bool
     }
     $access = auth_access_map(null, $pdo);
     if (!isset($access[$permissionKey])) {
+        // Preserve the existing rules only until the new permissions are installed.
+        if (in_array($permissionKey, ['administration.controls', 'administration.status_policies'], true)) {
+            return auth_legacy_can($permissionKey);
+        }
+        if ($permissionKey === 'administration.warehouse_maintenance') {
+            return auth_can('plastics.manage');
+        }
         if (in_array($permissionKey, ['products.view', 'products.manage', 'products.transfers.delete'], true)) {
             return auth_legacy_can($permissionKey);
         }

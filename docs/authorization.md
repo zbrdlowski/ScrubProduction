@@ -108,6 +108,35 @@ If the authorization tables have not yet been installed, Accounting and access
 administration temporarily use their former legacy rules. This allows a staged
 deployment without locking existing users out.
 
+## Administration block permissions
+
+Run `db/administration_permissions.sql` before deploying the PHP update. In
+**Administration → User Permissions → Administration**, the three independent
+permissions use the same labels as the administration cards:
+
+- **System Controls** — `administration.controls`;
+- **Status Policies** — `administration.status_policies`;
+- **Warehouse Maintenance** — `administration.warehouse_maintenance`.
+
+Each supports **Zdediť / Povoliť / Zakázať**. A direct deny overrides role grants.
+The existing emergency administrator rule for legacy level 900 remains in place.
+The cards, direct page access and their action endpoints enforce the same keys.
+Warehouse Maintenance no longer grants or requires general warehouse management.
+The old `controlls_product_specs` page uses the System Controls permission too.
+
+On the first import, users with legacy levels above 300 retain Controls and
+Policies through direct allows. Warehouse Maintenance copies the current
+`plastics.manage` role grants and employee overrides, including denies.
+Administrator roles receive the new permissions. Subsequent imports update only
+permission descriptions and preserve later access changes, including **Zdediť**.
+Before this migration, the PHP compatibility fallback retains the previous rules.
+
+Tests: `php tests/administration_navigation_test.php` and
+`php tests/administration_permissions_test.php`. The integration test requires a
+local development configuration and creates and removes its own disposable
+MySQL database. It never writes application tables. The PHP changes use syntax
+compatible with PHP 7.4.
+
 ## Social Media Calendar deployment
 
 Run `db/social_calendar.sql` after installing the central authorization tables.

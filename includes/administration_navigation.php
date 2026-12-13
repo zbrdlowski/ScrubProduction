@@ -41,8 +41,6 @@ function administrationPageAllowed(string $page): bool
             return $restricted && $level > 300;
         case 'vykaz_prace':
             return $restricted && ($level === 900 || ($level >= 400 && in_array($department, [1, 3], true)));
-        case 'controlls':
-        case 'status_policies':
         case 'shoptet_order_download':
             return $level > 300;
         case 'import_orders':
