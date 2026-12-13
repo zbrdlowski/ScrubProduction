@@ -85,6 +85,7 @@ function auth_page_permission(string $page): ?string
         'kanban' => null, // Personal board; API scopes every operation to the signed-in employee.
         'social_calendar' => 'social_calendar.manage',
         'app_settings' => 'settings.manage',
+        'access_admin' => 'access.manage',
         'accounting_payouts' => 'accounting.view',
         'accounting_paypal' => 'accounting.view',
         'accounting_tatra' => 'accounting.view',

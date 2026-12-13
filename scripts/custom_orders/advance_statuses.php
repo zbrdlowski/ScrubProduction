@@ -18,26 +18,35 @@ if ($args && $args !== ['--dry-run'] && $args !== ['--apply']) {
 }
 $apply = $args === ['--apply'];
 require_once __DIR__ . '/status_automation.php';
+require_once dirname(__DIR__, 2) . '/includes/cron_run_history.php';
+$run = null;
 
 // conn.php exits on a connection failure. Ensure cron receives a nonzero exit
 // instead of reporting a successful run when that legacy connector exits early.
 $finished = false;
-register_shutdown_function(static function () use (&$finished): void {
-  if (!$finished) exit(1);
+register_shutdown_function(static function () use (&$finished, &$run): void {
+  if (!$finished) {
+    $run?->finish('failed', CronHistoryRun::INTERRUPTED);
+    exit(1);
+  }
 });
 try {
   require dirname(__DIR__, 2) . '/includes/conn.php';
   mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
+  $run = CronHistoryRun::start($pdo, appSettingsStore()->environment(), 'custom_order_statuses', $apply);
   echo $apply ? "Mode: APPLY\n" : "Mode: DRY RUN\n";
-  $counts = customOrdersRunStatusAutomation($conn, $apply, static function (array $row): void {
+  $counts = customOrdersRunStatusAutomation($conn, $apply, static function (array $row) use ($run): void {
+    $run?->recordResult($row['result'], $row['id']);
     if (in_array($row['result'], ['changed', 'due', 'missing_history'], true)) {
       echo json_encode($row, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR), "\n";
     }
   });
   echo json_encode(['summary' => $counts], JSON_THROW_ON_ERROR), "\n";
+  $run?->finish($counts['missing_history'] > 0 ? 'warning' : 'success', null, $counts);
   $finished = true;
   exit(0);
 } catch (Throwable $e) {
+  $run?->finish('failed', CronHistoryRun::CUSTOM_STATUSES_FAILED);
   fwrite(STDERR, 'Status automation failed: ' . $e->getMessage() . "\n");
   $finished = true;
   exit(1);

@@ -11,6 +11,25 @@ Menu: **Administration > Application Settings** (opravnenie `settings.manage`).
 - Audit uchovava len nazvy zmenenych poli a ID pouzivatela, nikdy hodnoty klucov.
 - Test connection pouziva ulozene nastavenia. FedEx test overuje OAuth, nie opravnenie Track API; Base.com pouziva read-only getInventories.
 
+## História cronov
+
+História cronov je v **Administration → Application Settings → Cron Run History**.
+Na Debiane importuj `db/cron_run_history.sql` do aplikačnej databázy a nasaď
+`includes/app_settings.php`, `includes/app_settings_view.php`,
+`includes/cron_run_history.php`, `includes/cron_run_history_view.php`,
+`assets/css/app-settings.css` a nové verzie týchto troch skriptov:
+
+- `scripts/orders/sync_fedex_delivery_status.php`
+- `scripts/orders/advance_stalled_priorities.php`
+- `scripts/custom_orders/advance_statuses.php`
+
+Existujúci crontab a presmerovanie do súborových logov nechaj aktívne. História
+sa začne plniť od nasadenia. Keď databáza nie je dostupná, dôvod hľadaj v
+logu cronu. Po násilnom ukončení procesu môže záznam zostať bez výsledku.
+História oddeľuje vývoj a produkciu a náhľad sa nepočíta ako ostrý beh.
+Na lokálnu kontrolu po importe SQL spusti
+`php scripts/orders/advance_stalled_priorities.php --dry-run` na vývojovej databáze.
+
 ## Lokalny vyvoj
 
 Na tomto PC je uz vytvoreny `F:\darkscrub-private\config.php`. Obsahuje DB pripojenie, nahodny sifrovaci kluc, `environment = development` a `allow_integrations = false`.

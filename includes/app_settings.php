@@ -11,7 +11,7 @@ if (empty($_SESSION['app_settings_csrf'])) {
     $_SESSION['app_settings_csrf'] = bin2hex(random_bytes(32));
 }
 $section = is_string($_GET['section'] ?? null) ? $_GET['section'] : 'general';
-if (!isset(appSettingsDefinitions()[$section])) {
+if ($section !== 'cron' && !isset(appSettingsDefinitions()[$section])) {
     $section = 'general';
 }
 $flash = $_SESSION['app_settings_flash'] ?? null;

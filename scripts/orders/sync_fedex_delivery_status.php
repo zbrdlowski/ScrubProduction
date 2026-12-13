@@ -17,6 +17,7 @@ if (!$isCli) {
 require_once dirname(__DIR__, 2) . '/includes/conn.php';
 require_once dirname(__DIR__, 2) . '/includes/fedex_tracking_api.php';
 require_once __DIR__ . '/activity_helper.php';
+require_once dirname(__DIR__, 2) . '/includes/cron_run_history.php';
 
 function fedexSyncOut(array $payload, bool $isCli, int $statusCode = 200): void
 {
@@ -288,13 +289,23 @@ function fedexSyncMarkOrderDelivered(mysqli $conn, int $orderId, int $actorUserI
   return ['changed' => $oldStatus !== $newStatus, 'old_status' => $oldStatus, 'new_status' => $newStatus, 'message' => 'Marked delivered.'];
 }
 
+$run = null;
+$historyCounters = static function (array $summary): array {
+  return array_intersect_key($summary, array_flip([
+    'checked_tracking_numbers', 'checked_rows', 'delivered_orders', 'updated_tracking_rows', 'errors',
+  ]));
+};
 try {
+  $options = fedexSyncOptions($isCli);
+  if ($isCli) {
+    $run = CronHistoryRun::start($pdo, appSettingsStore()->environment(), 'fedex_tracking', !$options['dry_run']);
+  }
   if (!appSettingsStore()->integrationEnabled('fedex')) {
+    $run?->finish('skipped', CronHistoryRun::FEDEX_DISABLED);
     fedexSyncOut(['ok' => true, 'skipped' => true, 'message' => 'FedEx integration is disabled for this environment.'], $isCli);
   }
   /** @var mysqli $conn */
   fedexSyncAssertSchema($conn);
-  $options = fedexSyncOptions($isCli);
   if (fedexSyncEnvFlag('FEDEX_SANDBOX') && !$options['dry_run'] && !$options['allow_sandbox_write']) {
     throw new RuntimeException('Refusing to write with FEDEX_SANDBOX=1. Sandbox FedEx responses are test data; use --dry-run or switch to production credentials with FEDEX_SANDBOX=0.');
   }
@@ -333,6 +344,7 @@ try {
         foreach ($rowsByTracking[$trackingNumber] as $row) {
           $summary['checked_rows']++;
           $summary['errors']++;
+          $run?->recordDetail((int) $row['order_id'], 'tracking_error');
           if (!$options['dry_run']) {
             fedexSyncMarkTrackingError($conn, (int) $row['tracking_id'], 'No FedEx tracking result returned.');
           }
@@ -355,7 +367,6 @@ try {
           $conn->begin_transaction();
           try {
             fedexSyncUpdateTracking($conn, (int) $row['tracking_id'], $trackSummary, $trackingResult['raw']);
-            $summary['updated_tracking_rows']++;
 
             if (!empty($trackSummary['delivered']) && !empty($trackSummary['delivered_at'])) {
               $conn->query('SET @app_user_id = ' . (int) $options['actor_user_id']);
@@ -367,12 +378,14 @@ try {
                 $trackingNumber,
                 (string) ($trackSummary['status_detail'] ?? '')
               );
-              if (!empty($orderResult['changed'])) {
-                $summary['delivered_orders']++;
-              }
             }
 
             $conn->commit();
+            $summary['updated_tracking_rows']++;
+            if (!empty($orderResult['changed'])) {
+              $summary['delivered_orders']++;
+              $run?->recordDetail((int) $row['order_id'], 'delivered');
+            }
           } catch (Throwable $e) {
             $conn->rollback();
             throw $e;
@@ -396,8 +409,10 @@ try {
     }
   }
 
+  $run?->finish($summary['errors'] > 0 ? 'warning' : 'success', null, $historyCounters($summary));
   fedexSyncOut($summary, $isCli);
 } catch (Throwable $e) {
+  $run?->finish('failed', CronHistoryRun::FEDEX_FAILED, $historyCounters($summary ?? []));
   fedexSyncOut([
     'ok' => false,
     'error' => $e->getMessage(),

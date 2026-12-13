@@ -4,12 +4,14 @@ require_once __DIR__ . '/app_settings_store.php';
 
 function appRenderSettings(AppSettingsStore $store, string $section, string $csrf, ?array $flash = null): void
 {
-    $labels = ['general' => 'General', 'fedex' => 'FedEx', 'base' => 'Base.com'];
-    $icons = ['general' => 'sliders-h', 'fedex' => 'shipping-fast', 'base' => 'plug'];
-    $fields = appSettingsDefinitions()[$section];
-    $values = $store->values($section);
-    $row = $store->row($section);
-    $history = $store->history();
+    $labels = ['general' => 'General', 'fedex' => 'FedEx', 'base' => 'Base.com', 'cron' => 'Cron Run History'];
+    $icons = ['general' => 'sliders-h', 'fedex' => 'shipping-fast', 'base' => 'plug', 'cron' => 'history'];
+    if ($section !== 'cron') {
+        $fields = appSettingsDefinitions()[$section];
+        $values = $store->values($section);
+        $row = $store->row($section);
+        $history = $store->history();
+    }
     $e = static function ($value): string { return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8'); };
     ?>
     <link rel="stylesheet" href="assets/css/app-settings.css">
@@ -23,6 +25,10 @@ function appRenderSettings(AppSettingsStore $store, string $section, string $csr
         <a href="index.php?page=app_settings&amp;section=<?= $e($key) ?>" class="<?= $key === $section ? 'active' : '' ?>" <?= $key === $section ? 'aria-current="page"' : '' ?>><i class="fas fa-<?= $icons[$key] ?>" aria-hidden="true"></i> <?= $e($label) ?></a>
         <?php endforeach; ?>
       </nav>
+      <?php if ($section === 'cron'): ?>
+        <?php require_once __DIR__ . '/cron_run_history_view.php'; ?>
+        <?php appRenderCronHistory($store->environment()); ?>
+      <?php else: ?>
       <?php if ($flash): ?>
       <div role="status" class="alert alert-<?= $flash['type'] === 'success' ? 'success' : 'danger' ?>"><?= $e($flash['message']) ?></div>
       <?php endif; ?>
@@ -84,6 +90,7 @@ function appRenderSettings(AppSettingsStore $store, string $section, string $csr
         </tbody></table></div>
         <?php endif; ?>
       </section>
+      <?php endif; ?>
     </section>
     <?php
 }

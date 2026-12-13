@@ -12,18 +12,13 @@
 </style>
 <?php
 require_once __DIR__ . '/auth.php';
+require_once __DIR__ . '/administration_navigation.php';
 require_once __DIR__ . '/../scripts/kanban/i18n.php';
-$currentPage = $_GET['page'] ?? '';
-$sidebarPermission = intval($_SESSION['permission'] ?? 0);
-$sidebarUserId = intval($_SESSION['user_id'] ?? 0);
-$sidebarDepartmentId = intval($_SESSION['dpt'] ?? 0);
+$currentPage = is_string($_GET['page'] ?? null) ? $_GET['page'] : '';
 $canSeeAccounting = auth_can('accounting.view');
-$canManageAccess = auth_can('access.manage');
-$canManageAppSettings = auth_can('settings.manage');
 $canSeeOrders = auth_can('orders.view');
 $canSeeCustomOrders = auth_can('custom_orders.view');
 $canSeeSocialCalendar = auth_can('social_calendar.manage');
-$canSeeStaffAttendance = auth_can('attendance.view_all');
 $canSeePlastics = auth_can('plastics.view');
 $canWorkPlastics = auth_can('plastics.work');
 $canPurchasePlastics = auth_can('plastics.purchase');
@@ -31,29 +26,9 @@ $canReceivePlastics = auth_can('plastics.receive');
 $canManagePlastics = auth_can('plastics.manage');
 $canSeePlasticsReports = auth_can('plastics.reports');
 $canSeePlasticsSection = $canSeePlastics || $canWorkPlastics || $canPurchasePlastics || $canReceivePlastics || $canManagePlastics || $canSeePlasticsReports;
-$canSeeRestrictedAdminItems = $sidebarPermission === 900 || in_array($sidebarUserId, [3, 5, 37], true);
-$canSeeStandardAdminItems = $sidebarPermission > 300;
-$canSeeOrderExportReset = auth_can('orders.export_reset');
-$adminMenuPages = [];
-if ($canSeeRestrictedAdminItems) {
-  $adminMenuPages = array_merge($adminMenuPages, ['employee', 'calendar', 'attendance_databases', 'vykaz_prace']);
-}
-if ($canSeeStaffAttendance) {
-  $adminMenuPages[] = 'staff_attendance';
-}
-if ($canSeeStandardAdminItems) {
-  $adminMenuPages = array_merge($adminMenuPages, ['controlls', 'import_orders', 'shoptet_order_download', 'status_policies']);
-}
-if ($canSeeOrderExportReset) {
-  $adminMenuPages[] = 'order_export_reset';
-}
-if ($canManageAccess) {
-  $adminMenuPages[] = 'access_admin';
-}
+$administrationMenuLinks = administrationLinks();
+$administrationMenuActive = $currentPage === 'administration' || isset($administrationMenuLinks[$currentPage]);
 $ordersSectionPages = [];
-if ($canManageAppSettings) {
-  $adminMenuPages[] = 'app_settings';
-}
 if ($canWorkPlastics) {
   $ordersSectionPages[] = 'kit_diss';
 }
@@ -128,137 +103,14 @@ function isMenuOpen($pages = [])
         <!-- Add icons to the links using the .nav-icon class
             <a href="#" class="nav-link active">
                with font-awesome or any other icon font library -->
-        <li class="nav-item <?= isMenuOpen([
-          'kit_diss',
-          'plastics_orders_active',
-          'receive_supply',
-          'plastics_orders_sent',
-          'plastics_orders_all',
-          'order_prepare',
-          'import_orders'
-        ]) ? 'menu-open' : '' ?>">
-          <?
-          if ($canSeeRestrictedAdminItems || $canSeeStaffAttendance || $canSeeStandardAdminItems || $canSeeOrderExportReset || $canManageAccess) {
-            ?>
-          <li class="nav-item <?= isMenuOpen($adminMenuPages) ? 'menu-open' : '' ?>">
-            <?
-            echo ' <a href="#" class="nav-link"style="background-color:#2a3036;">';
-            echo '<i class="nav-icon fas fa-user-secret" ></i>';
-            echo '<p>';
-            echo 'Admin';
-            echo '<i class="right fas fa-angle-left"></i>';
-            echo '</p>';
-            echo ' </a>';
-            echo '<ul class="nav nav-treeview">';
-            if ($canSeeRestrictedAdminItems) {
-            echo '<li class="nav-item">';
-            echo '<a href="' . basename($_SERVER['PHP_SELF']) . '?page=employee" class="nav-link  ' . isActive('employee') . '">';
-            echo '<i class="nav-icon fas fa-users"></i>';
-            echo '<p>';
-            echo 'Employees';
-            echo '</p>';
-            echo '</a>';
-            echo '</li>';
-            echo '<li class="nav-item">';
-            echo '<a href="' . basename($_SERVER['PHP_SELF']) . '?page=calendar" class="nav-link  ' . isActive('calendar') . '">';
-            echo '<i class="nav-icon fas fa-calendar"></i>';
-            echo '<p>';
-            echo 'Attendance';
-            echo '</p>';
-            echo '</a>';
-            echo '</li>';
-            echo '<li class="nav-item active">';
-            echo '<a href="' . basename($_SERVER['PHP_SELF']) . '?page=attendance_databases" class="nav-link  ' . isActive('attendance_databases') . '">';
-            echo '<i class="nav-icon fas fa-database"></i>';
-            echo '<p>';
-            echo 'Attendance DBs';
-            echo '</p>';
-            echo '</a>';
-            echo '</li>';
-            }
-            if ($canSeeStaffAttendance) {
-            echo '<li class="nav-item">';
-            echo '<a href="' . basename($_SERVER['PHP_SELF']) . '?page=staff_attendance" class="nav-link  ' . isActive('staff_attendance') . '">';
-            echo '<i class="nav-icon fas fa-calendar-check"></i>';
-            echo '<p>';
-            echo 'Staff Attendance';
-            echo '</p>';
-            echo '</a>';
-            echo '</li>';
-            }
-            if ($canSeeStandardAdminItems) {
-            echo '<li class="nav-item active">';
-            echo '<a href="' . basename($_SERVER['PHP_SELF']) . '?page=controlls" class="nav-link  ' . isActive('controlls') . '">';
-            echo '<i class="nav-icon fas fa-th"></i>';
-            //echo '<i class="nav-icon fas fa-cogs"></i>';
-            echo '<p>';
-            echo 'Controlls';
-            echo '</p>';
-            echo '</a>';
-            echo '</li>';
-            echo '<li class="nav-item active">';
-            echo '<a href="' . basename($_SERVER['PHP_SELF']) . '?page=import_orders" class="nav-link  ' . isActive('import_orders') . '">';
-            echo '<i class="fas fa-file-upload nav-icon"></i>';
-            //echo '<i class="nav-icon fas fa-cogs"></i>';
-            echo '<p>';
-            echo 'Import Orders';
-            echo '</p>';
-            echo '</a>';
-            echo '</li>';
-            echo '<li class="nav-item active">';
-            echo '<a href="' . basename($_SERVER['PHP_SELF']) . '?page=shoptet_order_download" class="nav-link  ' . isActive('shoptet_order_download') . '">';
-            echo '<i class="fas fa-file-download nav-icon"></i>';
-            echo '<p>';
-            echo 'Shoptet Order Download';
-            echo '</p>';
-            echo '</a>';
-            echo '</li>';
-            echo '<li class="nav-item active">';
-            echo '<a href="' . basename($_SERVER['PHP_SELF']) . '?page=status_policies" class="nav-link  ' . isActive('status_policies') . '">';
-            echo '<i class="fas fa-project-diagram nav-icon"></i>';
-            echo '<p>';
-            echo 'Status Policies';
-            echo '</p>';
-            echo '</a>';
-            echo '</li>';
-            }
-            if ($canSeeOrderExportReset) {
-            echo '<li class="nav-item active">';
-            echo '<a href="' . basename($_SERVER['PHP_SELF']) . '?page=order_export_reset" class="nav-link  ' . isActive('order_export_reset') . '">';
-            echo '<i class="fas fa-undo-alt nav-icon"></i>';
-            echo '<p>';
-            echo 'Order Export Reset';
-            echo '</p>';
-            echo '</a>';
-            echo '</li>';
-            }
-            if ($canSeeRestrictedAdminItems) {
-            echo '<li class="nav-item active">';
-            echo '<a href="' . basename($_SERVER['PHP_SELF']) . '?page=vykaz_prace" class="nav-link  ' . isActive('vykaz_prace') . '">';
-            echo '<i class="fas fa-file-invoice nav-icon"></i>';
-            echo '<p>';
-            echo 'Job Reports';
-            echo '</p>';
-            echo '</a>';
-            echo '</li>';
-            }
-            if ($canManageAccess) {
-            echo '<li class="nav-item active">';
-            echo '<a href="' . basename($_SERVER['PHP_SELF']) . '?page=access_admin" class="nav-link  ' . isActive('access_admin') . '">';
-            echo '<i class="fas fa-user-shield nav-icon"></i>';
-            echo '<p>User Permissions</p>';
-            echo '</a>';
-            echo '</li>';
-            }
-            if ($canManageAppSettings) {
-            echo '<li class="nav-item"><a href="index.php?page=app_settings" class="nav-link ' . isActive('app_settings') . '">';
-            echo '<i class="fas fa-sliders-h nav-icon"></i><p>Application Settings</p></a></li>';
-            }
-            echo ' </ul>';
-            echo '</li>';
-            //echo ' </ul>';      
-          }
-          ?>
+        <?php if ($administrationMenuLinks): ?>
+        <li class="nav-item">
+          <a href="index.php?page=administration" class="nav-link <?= $administrationMenuActive ? 'active' : '' ?>">
+            <i class="nav-icon fas fa-cogs" aria-hidden="true"></i>
+            <p>Administration</p>
+          </a>
+        </li>
+        <?php endif; ?>
         <?php if ($canSeeAccounting): ?>
         <li class="nav-item <?= isMenuOpen(['accounting_payouts', 'accounting_paypal', 'accounting_tatra', 'accounting_omega', 'accounting_omega_export', 'accounting_help']) ? 'menu-open' : '' ?>">
           <a href="#" class="nav-link" style="background-color:#2a3036;">
@@ -405,8 +257,8 @@ function isMenuOpen($pages = [])
             <?php endif; ?>
 
 
+          </ul>
         </li>
-      </ul>
 
       <?php if ($canSeePlasticsSection) { ?>
         <li class="nav-item menu-open"><a href="#" class="nav-link" style="background-color:#2a3036;"><i
@@ -659,11 +511,7 @@ function isMenuOpen($pages = [])
             <?php endif; ?>
             <!-- 🛠 MAINTENANCE -->
             <?php if ($canManagePlastics): ?>
-            <li class="nav-item <?= isMenuOpen([
-              'backup',
-              'logs',
-              'cleanup'
-            ]) ? 'menu-open' : '' ?>">
+            <li class="nav-item <?= isMenuOpen(['backup', 'logs']) ? 'menu-open' : '' ?>">
               <a href="#" class="nav-link" style="background-color:#2a3036;">
                 <i class="fas fa-cogs nav-icon" style="color:#6f42c1;"></i>
                 <p>Maintenance <i class="fas fa-angle-left right"></i></p>
@@ -689,19 +537,13 @@ function isMenuOpen($pages = [])
                     </li>
                   </ul>
                 </li>
-                <li class="nav-item">
-                  <a href="?page=cleanup" class="nav-link <?= isActive('cleanup') ?>">
-                    <i class="fa fa-trash nav-icon"></i>
-                    <p>Cleanup</p>
-                  </a>
-                </li>
               </ul>
             </li>
             <?php endif; ?>
           </ul>
+        </li>
         <?php } ?>
 
-      </li>
       </ul>
     </nav>
     <!-- /.sidebar-menu -->

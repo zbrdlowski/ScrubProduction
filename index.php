@@ -20,6 +20,7 @@ if (!isset($_SESSION['permission'])) {
 }
 include 'includes/conn.php';
 require_once 'includes/auth.php';
+require_once 'includes/administration_navigation.php';
 require_once 'scripts/kanban/i18n.php';
 
 if (empty($_GET['page'])) {
@@ -98,6 +99,7 @@ $pageLabels = [
   'accounting_omega' => 'OMEGA faktúry',
   'access_admin' => 'User Permissions',
   'app_settings' => 'Application Settings',
+  'administration' => 'Administration',
   'accounting_omega_export' => 'OMEGA TXT export',
   'accounting_help' => 'Pomocník účtovníctva',
   'modeldata' => 'Motorcycle Model Finder',
@@ -238,7 +240,10 @@ $pageLabels = [
               echo '<div class="alert alert-danger">Stránka neexistuje.</div>';
             } else {
               $requiredPermission = auth_page_permission($requestedPage);
-              if ($requiredPermission !== null && !auth_can($requiredPermission)) {
+              $canOpenPage = isset(administrationPages()[$requestedPage])
+                ? administrationPageAllowed($requestedPage)
+                : ($requiredPermission === null || auth_can($requiredPermission));
+              if (!$canOpenPage) {
                 http_response_code(403);
                 echo '<div class="alert alert-danger">' . ($requestedPage === 'social_calendar' ? 'You do not have permission to access this calendar.' : 'Na túto stránku nemáte oprávnenie.') . '</div>';
               } else {

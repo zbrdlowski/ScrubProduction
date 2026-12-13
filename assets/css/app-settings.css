@@ -4,7 +4,7 @@
 .as-heading h2 i { color: #35bad1; margin-right: 8px; }
 .as-state { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; font-size: 13px; }
 .as-network { color: #bec7cc; }
-.as-tabs { display: flex; gap: 6px; border-bottom: 1px solid #626a70; margin-bottom: 24px; }
+.as-tabs { display: flex; flex-wrap: wrap; gap: 6px; border-bottom: 1px solid #626a70; margin-bottom: 24px; }
 .as-tabs a { display: block; padding: 10px 18px; color: #c9d0d5; border-bottom: 3px solid transparent; white-space: nowrap; }
 .as-tabs a.active { color: #fff; border-bottom-color: #35bad1; }
 .as-tabs a:hover { background: #41474c; text-decoration: none; }
