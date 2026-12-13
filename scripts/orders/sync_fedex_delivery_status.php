@@ -301,7 +301,9 @@ try {
     $run = CronHistoryRun::start($pdo, appSettingsStore()->environment(), 'fedex_tracking', !$options['dry_run']);
   }
   if (!appSettingsStore()->integrationEnabled('fedex')) {
-    $run?->finish('skipped', CronHistoryRun::FEDEX_DISABLED);
+    if ($run !== null) {
+      $run->finish('skipped', CronHistoryRun::FEDEX_DISABLED);
+    }
     fedexSyncOut(['ok' => true, 'skipped' => true, 'message' => 'FedEx integration is disabled for this environment.'], $isCli);
   }
   /** @var mysqli $conn */
@@ -344,7 +346,9 @@ try {
         foreach ($rowsByTracking[$trackingNumber] as $row) {
           $summary['checked_rows']++;
           $summary['errors']++;
-          $run?->recordDetail((int) $row['order_id'], 'tracking_error');
+          if ($run !== null) {
+            $run->recordDetail((int) $row['order_id'], 'tracking_error');
+          }
           if (!$options['dry_run']) {
             fedexSyncMarkTrackingError($conn, (int) $row['tracking_id'], 'No FedEx tracking result returned.');
           }
@@ -384,7 +388,9 @@ try {
             $summary['updated_tracking_rows']++;
             if (!empty($orderResult['changed'])) {
               $summary['delivered_orders']++;
-              $run?->recordDetail((int) $row['order_id'], 'delivered');
+              if ($run !== null) {
+                $run->recordDetail((int) $row['order_id'], 'delivered');
+              }
             }
           } catch (Throwable $e) {
             $conn->rollback();
@@ -409,10 +415,14 @@ try {
     }
   }
 
-  $run?->finish($summary['errors'] > 0 ? 'warning' : 'success', null, $historyCounters($summary));
+  if ($run !== null) {
+    $run->finish($summary['errors'] > 0 ? 'warning' : 'success', null, $historyCounters($summary));
+  }
   fedexSyncOut($summary, $isCli);
 } catch (Throwable $e) {
-  $run?->finish('failed', CronHistoryRun::FEDEX_FAILED, $historyCounters($summary ?? []));
+  if ($run !== null) {
+    $run->finish('failed', CronHistoryRun::FEDEX_FAILED, $historyCounters($summary ?? []));
+  }
   fedexSyncOut([
     'ok' => false,
     'error' => $e->getMessage(),

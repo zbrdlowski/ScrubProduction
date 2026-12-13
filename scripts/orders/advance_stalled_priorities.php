@@ -22,7 +22,9 @@ $finished = false;
 register_shutdown_function(static function () use (&$finished, &$run): void {
     // The existing connector exits directly if it cannot connect.
     if (!$finished) {
-        $run?->finish('failed', CronHistoryRun::INTERRUPTED);
+        if ($run !== null) {
+            $run->finish('failed', CronHistoryRun::INTERRUPTED);
+        }
         exit(1);
     }
 });
@@ -34,17 +36,23 @@ try {
     $holidays = ordersPriorityHolidays();
     echo $apply ? "Mode: APPLY\n" : "Mode: DRY RUN\n";
     $counts = ordersPriorityRunAutomation($conn, $apply, $holidays, static function (array $row) use ($run): void {
-        $run?->recordResult($row['result'], $row['order_id']);
+        if ($run !== null) {
+            $run->recordResult($row['result'], $row['order_id']);
+        }
         if (in_array($row['result'], ['changed', 'due', 'missing_history'], true)) {
             echo json_encode($row, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR), "\n";
         }
     });
     echo json_encode(['summary' => $counts], JSON_THROW_ON_ERROR), "\n";
-    $run?->finish($counts['missing_history'] > 0 ? 'warning' : 'success', null, $counts);
+    if ($run !== null) {
+        $run->finish($counts['missing_history'] > 0 ? 'warning' : 'success', null, $counts);
+    }
     $finished = true;
     exit(0);
 } catch (Throwable $e) {
-    $run?->finish('failed', CronHistoryRun::PRIORITIES_FAILED);
+    if ($run !== null) {
+        $run->finish('failed', CronHistoryRun::PRIORITIES_FAILED);
+    }
     fwrite(STDERR, 'Priority automation failed: ' . $e->getMessage() . "\n");
     $finished = true;
     exit(1);

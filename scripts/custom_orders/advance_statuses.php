@@ -26,7 +26,9 @@ $run = null;
 $finished = false;
 register_shutdown_function(static function () use (&$finished, &$run): void {
   if (!$finished) {
-    $run?->finish('failed', CronHistoryRun::INTERRUPTED);
+    if ($run !== null) {
+      $run->finish('failed', CronHistoryRun::INTERRUPTED);
+    }
     exit(1);
   }
 });
@@ -36,17 +38,23 @@ try {
   $run = CronHistoryRun::start($pdo, appSettingsStore()->environment(), 'custom_order_statuses', $apply);
   echo $apply ? "Mode: APPLY\n" : "Mode: DRY RUN\n";
   $counts = customOrdersRunStatusAutomation($conn, $apply, static function (array $row) use ($run): void {
-    $run?->recordResult($row['result'], $row['id']);
+    if ($run !== null) {
+      $run->recordResult($row['result'], $row['id']);
+    }
     if (in_array($row['result'], ['changed', 'due', 'missing_history'], true)) {
       echo json_encode($row, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR), "\n";
     }
   });
   echo json_encode(['summary' => $counts], JSON_THROW_ON_ERROR), "\n";
-  $run?->finish($counts['missing_history'] > 0 ? 'warning' : 'success', null, $counts);
+  if ($run !== null) {
+    $run->finish($counts['missing_history'] > 0 ? 'warning' : 'success', null, $counts);
+  }
   $finished = true;
   exit(0);
 } catch (Throwable $e) {
-  $run?->finish('failed', CronHistoryRun::CUSTOM_STATUSES_FAILED);
+  if ($run !== null) {
+    $run->finish('failed', CronHistoryRun::CUSTOM_STATUSES_FAILED);
+  }
   fwrite(STDERR, 'Status automation failed: ' . $e->getMessage() . "\n");
   $finished = true;
   exit(1);

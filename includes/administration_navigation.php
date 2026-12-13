@@ -33,14 +33,24 @@ function administrationPageAllowed(string $page): bool
     $restricted = $level === 900 || in_array($userId, [3, 5, 37], true);
     $department = (int) ($_SESSION['dpt'] ?? 0);
 
-    return match ($page) {
-        'employee', 'calendar' => $restricted,
-        'attendance_databases' => $restricted && $level > 300,
-        'vykaz_prace' => $restricted && ($level === 900 || ($level >= 400 && in_array($department, [1, 3], true))),
-        'controlls', 'status_policies', 'shoptet_order_download' => $level > 300,
-        'import_orders' => $level >= 500,
-        default => ($permission = auth_page_permission($page)) !== null && auth_can($permission),
-    };
+    switch ($page) {
+        case 'employee':
+        case 'calendar':
+            return $restricted;
+        case 'attendance_databases':
+            return $restricted && $level > 300;
+        case 'vykaz_prace':
+            return $restricted && ($level === 900 || ($level >= 400 && in_array($department, [1, 3], true)));
+        case 'controlls':
+        case 'status_policies':
+        case 'shoptet_order_download':
+            return $level > 300;
+        case 'import_orders':
+            return $level >= 500;
+        default:
+            $permission = auth_page_permission($page);
+            return $permission !== null && auth_can($permission);
+    }
 }
 
 function administrationLinks(): array
