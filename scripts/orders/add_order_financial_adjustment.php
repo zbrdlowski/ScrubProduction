@@ -65,7 +65,9 @@ $purpose = mb_substr($purpose, 0, 190, 'UTF-8');
 $currency = 'EUR';
 
 try {
+  $affectsOrderTotal = order_financial_parse_adjustment_effect($_POST['affects_order_total'] ?? null);
   order_financial_require_schema($conn);
+  order_financial_require_adjustment_effect($conn);
   if (!order_financial_adjustments_gateway_ready($conn)) {
     throw new RuntimeException('Financial gateway DB migration is not installed. Run db/orders/add_financial_breakdown_overrides.sql first.');
   }
@@ -85,14 +87,14 @@ try {
 
   $stmt = $conn->prepare("
     INSERT INTO order_financial_adjustments
-      (order_id, type, gateway, reference, purpose, amount, currency, created_by)
+      (order_id, type, gateway, reference, purpose, amount, currency, created_by, affects_order_total)
     VALUES
-      (?, ?, ?, ?, ?, ?, ?, ?)
+      (?, ?, ?, ?, ?, ?, ?, ?, ?)
   ");
   if (!$stmt) {
     throw new RuntimeException($conn->error);
   }
-  $stmt->bind_param('issssdsi', $orderId, $type, $gateway, $reference, $purpose, $amount, $currency, $userId);
+  $stmt->bind_param('issssdsii', $orderId, $type, $gateway, $reference, $purpose, $amount, $currency, $userId, $affectsOrderTotal);
   $stmt->execute();
   $adjustmentId = (int) $conn->insert_id;
   $stmt->close();
@@ -111,6 +113,7 @@ try {
       'purpose' => $purpose,
       'amount' => $amount,
       'currency' => $currency,
+      'affects_order_total' => $affectsOrderTotal,
     ],
     ($type === 'REFUND' ? 'Refund' : 'Payment') . ' added: ' . $purpose . ' (' . ($amount > 0 ? '+' : '') . number_format($amount, 2, '.', '') . ' EUR), ' . $gateway . ', ref. ' . $reference
   );

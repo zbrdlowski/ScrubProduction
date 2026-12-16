@@ -2798,6 +2798,14 @@ $(document)
               '</div>' +
             '</div>' +
             '<div class="form-group">' +
+              '<label for="orderFinancialAdjustmentEffect">Order value</label>' +
+              '<select id="orderFinancialAdjustmentEffect" class="form-control form-control-sm bg-dark text-light border-secondary order-financial-adjustment-effect" aria-describedby="orderFinancialAdjustmentEffectHelp">' +
+                '<option value="0">Payment for items already in the order</option>' +
+                '<option value="1">Extra charge without an item</option>' +
+              '</select>' +
+              '<small id="orderFinancialAdjustmentEffectHelp" class="form-text order-financial-adjustment-effect-help"></small>' +
+            '</div>' +
+            '<div class="form-group">' +
               '<label>Purpose</label>' +
               '<input type="text" class="form-control form-control-sm bg-dark text-light border-secondary order-financial-adjustment-purpose" placeholder="Extra work / customization / refund">' +
             '</div>' +
@@ -2819,6 +2827,20 @@ $(document)
     ).appendTo("body");
 
     return $modal;
+  }
+
+  function updateFinancialAdjustmentEffectLabels($modal) {
+    var refund = $modal.find(".order-financial-adjustment-type").val() === "REFUND";
+    var $effect = $modal.find(".order-financial-adjustment-effect");
+    $effect.find('option[value="0"]').text(refund
+      ? "Refund only (order value already corrected)"
+      : "Payment for items already in the order");
+    $effect.find('option[value="1"]').text(refund
+      ? "Refund and reduce order value"
+      : "Extra charge without an item");
+    $modal.find(".order-financial-adjustment-effect-help").text(refund
+      ? "Use refund only if removing or editing an item already reduced the order value. Otherwise choose to reduce the value here."
+      : "Payment for existing items keeps the order value unchanged. Extra shipping or design work without an item increases it by this amount.");
   }
 
   function closeFinancialAdjustmentModal() {
@@ -2951,6 +2973,8 @@ $(document)
       var $modal = ensureFinancialAdjustmentModal();
       $modal.find(".order-financial-adjustment-order-id").val(orderId);
       $modal.find(".order-financial-adjustment-type").val("PAYMENT");
+      $modal.find(".order-financial-adjustment-effect").val("0");
+      updateFinancialAdjustmentEffectLabels($modal);
       $modal.find(".order-financial-adjustment-gateway").val("");
       $modal.find(".order-financial-adjustment-reference").val("");
       $modal.find(".order-financial-adjustment-purpose").val("");
@@ -2962,6 +2986,33 @@ $(document)
         $modal.find(".order-financial-adjustment-gateway").trigger("focus");
       }, 0);
     })
+    .off("change.financialAdjustmentEffect", ".order-financial-adjustment-effect-edit")
+    .on("change.financialAdjustmentEffect", ".order-financial-adjustment-effect-edit", function () {
+      var $select = $(this);
+      var original = $select.attr("data-original-value");
+      var effect = $select.val();
+      $select.prop("disabled", true);
+      $.ajax({
+        url: "scripts/orders/update_order_financial_adjustment_effect.php",
+        method: "POST",
+        dataType: "json",
+        data: { id: $select.data("id"), affects_order_total: effect },
+        success: function (resp) {
+          $select.prop("disabled", false);
+          if (!resp || !resp.ok) {
+            $select.val(original);
+            alert(resp && resp.error ? resp.error : "Payment classification update failed");
+            return;
+          }
+          $select.attr("data-original-value", effect);
+          refreshFinancialOrderDetail(resp.order_id);
+        },
+        error: function () {
+          $select.val(original).prop("disabled", false);
+          alert("Payment classification update request failed");
+        },
+      });
+    })
     .off("change.financialAdjustmentType", ".order-financial-adjustment-type")
     .on("change.financialAdjustmentType", ".order-financial-adjustment-type", function () {
       var $modal = $(this).closest(".order-financial-adjustment-overlay");
@@ -2969,6 +3020,7 @@ $(document)
       if ($(this).val() === "REFUND" && !$purpose.val()) {
         $purpose.val("Refund");
       }
+      updateFinancialAdjustmentEffectLabels($modal);
     })
     .off("click.closeFinancialAdjustment", ".order-financial-adjustment-close, .order-financial-adjustment-cancel")
     .on("click.closeFinancialAdjustment", ".order-financial-adjustment-close, .order-financial-adjustment-cancel", function () {
@@ -2981,6 +3033,7 @@ $(document)
       var $error = $modal.find(".order-financial-adjustment-error");
       var orderId = $modal.find(".order-financial-adjustment-order-id").val();
       var type = $modal.find(".order-financial-adjustment-type").val();
+      var affectsOrderTotal = $modal.find(".order-financial-adjustment-effect").val();
       var gateway = String($modal.find(".order-financial-adjustment-gateway").val() || "").trim();
       var reference = String($modal.find(".order-financial-adjustment-reference").val() || "").trim();
       var purpose = String($modal.find(".order-financial-adjustment-purpose").val() || "").trim();
@@ -3016,6 +3069,7 @@ $(document)
         data: {
           order_id: orderId,
           type: type,
+          affects_order_total: affectsOrderTotal,
           gateway: gateway,
           reference: reference,
           purpose: purpose,

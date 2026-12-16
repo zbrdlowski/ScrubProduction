@@ -2106,7 +2106,9 @@ foreach ($customProductionPaymentLines as $customProductionPaymentLine) {
 $financialInfo = order_financial_effective_totals($conn, $order, $sourceMeta);
 $financialAppliedDiscounts = ordersLoadAppliedDiscounts($conn, $orderId);
 $financialAdjustmentRows = order_financial_fetch_adjustments($conn, $orderId);
+$financialAdjustmentEffectReady = order_financial_adjustments_effect_ready($conn);
 $financialBaseTotal = (float) $financialInfo['base_total'];
+$financialManualItemsTotal = (float) $financialInfo['manual_items_total'];
 $financialAdjustmentsTotal = (float) $financialInfo['adjustments_total'];
 $financialCalculatedTotal = (float) $financialInfo['calculated_total'];
 $financialCustomDepositsTotal = (float) ($financialInfo['custom_deposits_total'] ?? 0.0);
@@ -2591,15 +2593,13 @@ $isShoptetOrder = (strpos($breakdownSourceCode, 'SHOPTET') !== false);
 $shoptetBreakdown = []; // [['label' => string, 'value' => float], ...]
 
 if ($isShoptetOrder) {
-  // Fitting fee je vždy zahrnutý v cene hlavnej grafickej položky (G_).
-  // Na Shoptete ide o checkbox "+39.90 €" pri grafike — cena fitting sa nikdy
-  // neviaže na podkategórie (G_RT, G_MF...), iba na hlavné G položky.
-  // Zistime, či objednávka obsahuje fitting, priamo z item_type_code položiek.
+  // Importovaný fitting bez vlastnej ceny je zahrnutý v hlavnej grafike.
+  // Ručný alebo samostatne ocenený fitting má vlastnú cenu a grafiku neznižuje.
   $shoptetFittingFee = 39.90;
 
   $shoptetGraphicsSubcats = [];
-  $shoptetMainGCount      = 0;   // počet hlavných G položiek (nie podkategórie)
-  $shoptetHasFitting      = false;
+  $shoptetEmbeddedFittingQty = 0;
+  $shoptetFittingTotal    = 0.0;
   $shoptetPlastics        = 0.0;
   $shoptetSeatCovers      = 0.0;
   $shoptetOther           = 0.0;
@@ -2610,8 +2610,14 @@ if ($isShoptetOrder) {
     $itemDept    = productSpecDepartmentForItemType($rawTypeCode);
 
     if ($rawTypeCode === 'F') {
-      // F položka = fitting service — cena je fyzicky v grafike, tu ju ignorujeme
-      $shoptetHasFitting = true;
+      $fittingOptions = json_decode((string) ($shoptetItem['options_json'] ?? ''), true);
+      $isManualFitting = is_array($fittingOptions)
+        && order_financial_bool_value($fittingOptions['_manual'] ?? false);
+      if ($isManualFitting || orderDetailMoneyValue($shoptetItem['unit_price'] ?? null) !== null) {
+        $shoptetFittingTotal += $lineValue;
+      } else {
+        $shoptetEmbeddedFittingQty += max(1, (int) ($shoptetItem['qty'] ?? 1));
+      }
       continue;
     }
 
@@ -2624,7 +2630,6 @@ if ($isShoptetOrder) {
 
       if ($subcat === '') {
         // Hlavná G položka (nie podkategória) — fitting sa viaže práve k nej
-        $shoptetMainGCount++;
         $subcatKey = 'G_MAIN';
       } else {
         $subcatKey = $subcat;
@@ -2640,15 +2645,15 @@ if ($isShoptetOrder) {
     }
   }
 
-  // Fitting: vypočítame sumu a odrátime ju od hlavných G položiek
-  $shoptetFittingTotal = 0.0;
-  if ($shoptetHasFitting && $shoptetMainGCount > 0) {
-    $shoptetFittingTotal = $shoptetFittingFee * $shoptetMainGCount;
-    // Odrátime fitting z hlavných G položiek (hodnota nesmie ísť pod 0)
-    $shoptetGraphicsSubcats['G_MAIN'] = max(
-      0.0,
-      ($shoptetGraphicsSubcats['G_MAIN'] ?? 0.0) - $shoptetFittingTotal
+  // Rozdelíme len cenu skutočne importovaných fittingov podľa ich množstva,
+  // nie podľa počtu grafických riadkov. Súčet grafiky a fittingu sa nemení.
+  if ($shoptetEmbeddedFittingQty > 0) {
+    $embeddedFittingTotal = min(
+      $shoptetFittingFee * $shoptetEmbeddedFittingQty,
+      max(0.0, $shoptetGraphicsSubcats['G_MAIN'] ?? 0.0)
     );
+    $shoptetFittingTotal += $embeddedFittingTotal;
+    $shoptetGraphicsSubcats['G_MAIN'] = ($shoptetGraphicsSubcats['G_MAIN'] ?? 0.0) - $embeddedFittingTotal;
   }
 
   // Grafické položky — výpis (G_MAIN ako "Graphics", podkategórie s vlastným labelom)
@@ -6289,9 +6294,14 @@ ob_start();
               <?php endif; ?>
               <div class="order-financial-meta mt-1">
                 Imported: <?php echo number_format($financialBaseTotal, 2, '.', ''); ?><?php echo h($financialSourceCurrencySuffix); ?>
+                <?php if (abs($financialManualItemsTotal) >= 0.005): ?>
+                  · Added items: <?php echo ($financialManualItemsTotal > 0 ? '+' : ''); ?><?php echo number_format($financialManualItemsTotal, 2, '.', ''); ?><?php echo h($financialSourceCurrencySuffix); ?>
+                <?php endif; ?>
                 <?php if (abs($financialAdjustmentsTotal) >= 0.005): ?>
-                  · Movements: <?php echo ($financialAdjustmentsTotal > 0 ? '+' : ''); ?><?php echo number_format($financialAdjustmentsTotal, 2, '.', ''); ?> €
-                  · Calculated: <?php echo number_format($financialCalculatedTotal, 2, '.', ''); ?> €
+                  · Value changes: <?php echo ($financialAdjustmentsTotal > 0 ? '+' : ''); ?><?php echo number_format($financialAdjustmentsTotal, 2, '.', ''); ?> €
+                <?php endif; ?>
+                <?php if (abs($financialManualItemsTotal) >= 0.005 || abs($financialAdjustmentsTotal) >= 0.005): ?>
+                  · Calculated: <?php echo number_format($financialCalculatedTotal, 2, '.', ''); ?><?php echo h($financialEffectiveCurrencySuffix); ?>
                 <?php endif; ?>
                 <?php if ($financialCustomDepositsTotal > 0.0): ?>
                   · Deposits deducted: -<?php echo number_format($financialCustomDepositsTotal, 2, '.', ''); ?> €
@@ -6308,6 +6318,7 @@ ob_start();
                 <?php foreach ($financialAdjustmentRows as $financialAdjustment): ?>
                   <?php
                   $financialAdjustmentAmount = (float) ($financialAdjustment['amount'] ?? 0);
+                  $financialAdjustmentAffectsTotal = (int) ($financialAdjustment['affects_order_total'] ?? 1) === 1;
                   $financialAdjustmentClass = $financialAdjustmentAmount < 0 ? 'text-warning' : 'text-info';
                   $financialAdjustmentGateway = trim((string) ($financialAdjustment['gateway'] ?? ''));
                   $financialAdjustmentReference = trim((string) ($financialAdjustment['reference'] ?? ''));
@@ -6329,6 +6340,17 @@ ob_start();
                       <div class="order-financial-adjustment-meta">
                         <?php echo h(implode(' · ', $financialAdjustmentMetaParts)); ?>
                       </div>
+                      <?php if ($financialCanEdit && $financialAdjustmentEffectReady): ?>
+                        <select class="form-control form-control-sm bg-dark text-light border-secondary mt-1 order-financial-adjustment-effect-edit"
+                          aria-label="Order value effect for <?php echo h($financialAdjustmentPurpose); ?>"
+                          data-id="<?php echo (int) $financialAdjustment['id']; ?>"
+                          data-original-value="<?php echo $financialAdjustmentAffectsTotal ? '1' : '0'; ?>">
+                          <option value="0" <?php echo !$financialAdjustmentAffectsTotal ? 'selected' : ''; ?>>Payment/refund only — value unchanged</option>
+                          <option value="1" <?php echo $financialAdjustmentAffectsTotal ? 'selected' : ''; ?>>Extra charge/refund — changes order value</option>
+                        </select>
+                      <?php else: ?>
+                        <div class="order-financial-adjustment-meta"><?php echo $financialAdjustmentAffectsTotal ? 'Changes order value' : 'Payment/refund only — value unchanged'; ?></div>
+                      <?php endif; ?>
                     </div>
                     <div class="d-flex align-items-center">
                       <span class="order-financial-adjustment-amount <?php echo h($financialAdjustmentClass); ?>">

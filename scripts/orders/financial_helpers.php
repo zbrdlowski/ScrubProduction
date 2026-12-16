@@ -87,6 +87,63 @@ function order_financial_adjustments_gateway_ready(mysqli $conn): bool
     && order_financial_column_exists($conn, 'order_financial_adjustments', 'gateway');
 }
 
+function order_financial_adjustments_effect_ready(mysqli $conn): bool
+{
+  return order_financial_adjustments_ready($conn)
+    && order_financial_column_exists($conn, 'order_financial_adjustments', 'affects_order_total');
+}
+
+function order_financial_require_adjustment_effect(mysqli $conn): void
+{
+  if (!order_financial_adjustments_effect_ready($conn)) {
+    throw new RuntimeException('Run db/orders/add_financial_payment_effect.sql before recording or reclassifying payments.');
+  }
+}
+
+function order_financial_parse_adjustment_effect($value): int
+{
+  if (!in_array($value, [0, 1, '0', '1'], true)) {
+    throw new InvalidArgumentException('Select whether this payment/refund changes the order value. Refresh the page if this option is missing.');
+  }
+  return (int) $value;
+}
+
+// The same expression is used by detail totals and both FedEx export queries.
+// Before migration, all existing movements retain their previous effect.
+function order_financial_adjustment_value_sql(mysqli $conn): string
+{
+  return order_financial_adjustments_effect_ready($conn)
+    ? 'CASE WHEN affects_order_total = 1 THEN amount ELSE 0 END'
+    : 'amount';
+}
+
+function order_financial_set_adjustment_effect(mysqli $conn, int $id, int $effect): array
+{
+  $effect = order_financial_parse_adjustment_effect($effect);
+  order_financial_require_adjustment_effect($conn);
+  $conn->begin_transaction();
+  try {
+    $stmt = $conn->prepare('SELECT id, order_id, affects_order_total FROM order_financial_adjustments WHERE id = ? AND deleted_at IS NULL FOR UPDATE');
+    $stmt->bind_param('i', $id);
+    $stmt->execute();
+    $row = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    if (!$row) {
+      throw new RuntimeException('Payment/refund not found');
+    }
+    $stmt = $conn->prepare('UPDATE order_financial_adjustments SET affects_order_total = ? WHERE id = ? AND deleted_at IS NULL');
+    $stmt->bind_param('ii', $effect, $id);
+    $stmt->execute();
+    $stmt->close();
+    $conn->commit();
+    return ['id' => $id, 'order_id' => (int) $row['order_id'],
+      'old_affects_order_total' => (int) $row['affects_order_total'], 'affects_order_total' => $effect];
+  } catch (Throwable $e) {
+    $conn->rollback();
+    throw $e;
+  }
+}
+
 function order_financial_gateway_options(): array
 {
   return ['PayPal', 'Bank Transfer', 'Credit Card', 'Cash'];
@@ -422,12 +479,17 @@ function order_financial_fetch_adjustments(mysqli $conn, int $orderId): array
     ? 'ofa.gateway'
     : "'' AS gateway";
 
+  $effectSelect = order_financial_adjustments_effect_ready($conn)
+    ? 'ofa.affects_order_total'
+    : '1 AS affects_order_total';
+
   $stmt = $conn->prepare("
     SELECT
       ofa.id,
       ofa.order_id,
       ofa.type,
       {$gatewaySelect},
+      {$effectSelect},
       ofa.reference,
       ofa.purpose,
       ofa.amount,
@@ -464,8 +526,9 @@ function order_financial_adjustment_total(mysqli $conn, int $orderId): float
     return 0.0;
   }
 
+  $valueSql = order_financial_adjustment_value_sql($conn);
   $stmt = $conn->prepare("
-    SELECT COALESCE(SUM(amount), 0) AS total
+    SELECT COALESCE(SUM({$valueSql}), 0) AS total
     FROM order_financial_adjustments
     WHERE order_id = ?
       AND deleted_at IS NULL
@@ -518,6 +581,43 @@ function order_financial_order_items_total(mysqli $conn, int $orderId): ?float
   return max(0.0, round((float) ($row['total'] ?? 0), 2));
 }
 
+function order_financial_manual_items_total(mysqli $conn, int $orderId): float
+{
+  if (
+    $orderId <= 0
+    || !order_financial_table_exists($conn, 'order_items')
+    || !order_financial_column_exists($conn, 'order_items', 'options_json')
+  ) {
+    return 0.0;
+  }
+
+  $deletedFilter = order_financial_column_exists($conn, 'order_items', 'deleted_at')
+    ? ' AND deleted_at IS NULL'
+    : '';
+  $stmt = $conn->prepare("
+    SELECT qty, unit_price, options_json
+    FROM order_items
+    WHERE order_id = ? {$deletedFilter}
+  ");
+  if (!$stmt) {
+    return 0.0;
+  }
+
+  $stmt->bind_param('i', $orderId);
+  $stmt->execute();
+  $res = $stmt->get_result();
+  $total = 0.0;
+  while ($item = $res->fetch_assoc()) {
+    $options = json_decode((string) ($item['options_json'] ?? ''), true);
+    if (is_array($options) && order_financial_bool_value($options['_manual'] ?? false)) {
+      $total += (float) ($item['unit_price'] ?? 0) * max(1, (int) ($item['qty'] ?? 1));
+    }
+  }
+  $stmt->close();
+
+  return round($total, 2);
+}
+
 function order_financial_effective_totals(mysqli $conn, array $order, ?array $sourceMeta = null): array
 {
   if ($sourceMeta === null) {
@@ -544,11 +644,19 @@ function order_financial_effective_totals(mysqli $conn, array $order, ?array $so
         + ($customsDdp['enabled'] ? (float) $customsDdp['amount'] : 0.0);
     }
   }
+  // Shoptet's imported total already includes bundled services, but never
+  // items added in Production. Read their current values so edits/deletions
+  // also take effect without changing the imported amount or payment records.
+  $sourceCode = strtoupper(trim((string) ($order['source_code'] ?? '')));
+  $manualItemsTotal = !order_financial_source_meta_is_followup($sourceMeta)
+    && strpos($sourceCode, 'SHOPTET') !== false
+      ? order_financial_manual_items_total($conn, $orderId)
+      : 0.0;
   $providedAdjustmentsTotal = order_financial_money_value($order['financial_adjustments_total'] ?? null);
   $adjustmentsTotal = $providedAdjustmentsTotal !== null
     ? round($providedAdjustmentsTotal, 2)
     : order_financial_adjustment_total($conn, $orderId);
-  $calculatedTotal = max(0.0, round($baseTotal + $adjustmentsTotal, 2));
+  $calculatedTotal = max(0.0, round($baseTotal + $manualItemsTotal + $adjustmentsTotal, 2));
   $customDepositsTotal = order_financial_custom_deposit_total($conn, $order, $sourceMeta);
   $customsCalculatedTotal = max(0.0, round($calculatedTotal - $customDepositsTotal, 2));
 
@@ -567,6 +675,7 @@ function order_financial_effective_totals(mysqli $conn, array $order, ?array $so
   return [
     'base_total' => $baseTotal,
     'source_currency' => $sourceCurrency,
+    'manual_items_total' => $manualItemsTotal,
     'adjustments_total' => $adjustmentsTotal,
     'calculated_total' => $calculatedTotal,
     'custom_deposits_total' => $customDepositsTotal,

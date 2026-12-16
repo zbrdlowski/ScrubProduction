@@ -253,8 +253,9 @@ function fetchReadyToShipOrders(mysqli $conn, array $aclCats, array $aclTypes, s
   $financialAdjustmentSelect = $hasFinancialAdjustments
     ? "COALESCE(ofa.financial_adjustments_total, 0) AS financial_adjustments_total,"
     : "0 AS financial_adjustments_total,";
+  $financialAdjustmentValueSql = order_financial_adjustment_value_sql($conn);
   $financialAdjustmentJoin = $hasFinancialAdjustments
-    ? "LEFT JOIN (\n    SELECT order_id, COALESCE(SUM(amount), 0) AS financial_adjustments_total\n    FROM order_financial_adjustments\n    WHERE deleted_at IS NULL\n    GROUP BY order_id\n  ) ofa ON ofa.order_id = o.id"
+    ? "LEFT JOIN (\n    SELECT order_id, COALESCE(SUM({$financialAdjustmentValueSql}), 0) AS financial_adjustments_total\n    FROM order_financial_adjustments\n    WHERE deleted_at IS NULL\n    GROUP BY order_id\n  ) ofa ON ofa.order_id = o.id"
     : "";
 
   $sql = "SELECT
@@ -360,8 +361,9 @@ function applyMultishippingAggregates(mysqli $conn, array $orders): array
   $adjustmentSelect = $hasFinancialAdjustments
     ? 'COALESCE(ofa.adjustments_total, 0) AS financial_adjustments_total'
     : '0 AS financial_adjustments_total';
+  $financialAdjustmentValueSql = order_financial_adjustment_value_sql($conn);
   $adjustmentJoin = $hasFinancialAdjustments
-    ? "LEFT JOIN (SELECT order_id, SUM(amount) AS adjustments_total
+    ? "LEFT JOIN (SELECT order_id, SUM({$financialAdjustmentValueSql}) AS adjustments_total
         FROM order_financial_adjustments WHERE deleted_at IS NULL GROUP BY order_id) ofa ON ofa.order_id = o.id"
     : '';
 

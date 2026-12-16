@@ -32,8 +32,9 @@ try {
     ? 'gateway'
     : "'' AS gateway";
 
+  $effectSelect = order_financial_adjustments_effect_ready($conn) ? 'affects_order_total' : '1 AS affects_order_total';
   $stmt = $conn->prepare("
-    SELECT id, order_id, type, {$gatewaySelect}, reference, purpose, amount, currency
+    SELECT id, order_id, type, {$gatewaySelect}, {$effectSelect}, reference, purpose, amount, currency
     FROM order_financial_adjustments
     WHERE id = ?
       AND deleted_at IS NULL
@@ -81,6 +82,7 @@ try {
       'purpose' => $adjustment['purpose'],
       'amount' => (float) $adjustment['amount'],
       'currency' => $adjustment['currency'],
+      'affects_order_total' => (int) $adjustment['affects_order_total'],
     ],
     ((string) $adjustment['type'] === 'REFUND' ? 'Refund' : 'Payment') . ' deleted: ' . (string) $adjustment['purpose'] . ' (' . ((float) $adjustment['amount'] > 0 ? '+' : '') . number_format((float) $adjustment['amount'], 2, '.', '') . ' EUR)' . $gatewayMessagePart . ', ref. ' . (string) $adjustment['reference']
   );
