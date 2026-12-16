@@ -66,7 +66,9 @@ function pb_generate_sku(PDO $pdo, string $bundle): string
     if (!in_array($bundle, pb_bundle_types(), true)) throw new InvalidArgumentException('Select a valid bundle type.');
     $exists = $pdo->prepare('SELECT 1 FROM product_builder_products WHERE sku=? LIMIT 1');
     for ($attempt = 0; $attempt < 20; $attempt++) {
-        $sku = $bundle . '_' . strtoupper(bin2hex(random_bytes(10)));
+        // Keep the 20-character suffix, starting with a digit to avoid named import prefixes.
+        $suffix = random_int(0, 9) . substr(strtoupper(bin2hex(random_bytes(10))), 1);
+        $sku = $bundle . '_' . $suffix;
         $exists->execute([$sku]);
         if (!$exists->fetchColumn()) return $sku;
     }

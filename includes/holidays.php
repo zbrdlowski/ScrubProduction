@@ -1276,6 +1276,8 @@ $holidayHelpMarkdown = is_file($holidayHelpPath)
     <span class="holiday-pill holiday-pill-approved">Ah</span><span class="text-muted mr-2">Approved holiday</span>
     <span class="holiday-pill holiday-pill-pending">Rt</span><span class="text-muted mr-2">TOIL requested</span>
     <span class="holiday-pill holiday-pill-approved">At</span><span class="text-muted mr-2">Approved TOIL</span>
+    <span class="holiday-pill holiday-pill-pending">R</span><span class="text-muted mr-2">Other absence requested</span>
+    <span class="holiday-pill holiday-pill-approved">A</span><span class="text-muted mr-2">Approved other absence</span>
     <span class="holiday-pill holiday-pill-doctor">D</span><span class="text-muted mr-2">Doctor</span>
     <span class="holiday-pill holiday-pill-sick">S</span><span class="text-muted mr-2">Sick</span>
     <?php if ($holidayCanManage): ?>
@@ -1420,7 +1422,7 @@ $holidayHelpMarkdown = is_file($holidayHelpPath)
                           } elseif ($request['request_type'] === 'sick') {
                             $pillClass = 'holiday-pill-sick';
                           }
-                          $tooltipParts = [];
+                          $tooltipParts = [holidayTypeLabel($request['request_type']) . ' - ' . $request['status']];
 
                           if (!empty($request['note'])) {
                             $tooltipParts[] = 'Note: ' . $request['note'];
@@ -1434,9 +1436,7 @@ $holidayHelpMarkdown = is_file($holidayHelpPath)
                             $tooltipParts[] = 'Admin note: ' . $request['admin_note'];
                           }
 
-                          $title = !empty($tooltipParts)
-                            ? implode(' | ', $tooltipParts)
-                            : holidayTypeLabel($request['request_type']) . ' - ' . $request['status'];
+                          $title = implode(' | ', $tooltipParts);
                           ?>
                           <?php if ($holidayCanManage && $request['status'] === 'pending' && isset($holidayReviewRequestKeys[intval($request['id'])])): ?>
                             <div class="holiday-request-actions">

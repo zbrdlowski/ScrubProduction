@@ -10,10 +10,14 @@ Stránka **Holidays** slúži na plánovanie dovoleniek, náhradného voľna a e
 | `Ah` | Schválená dovolenka | Nie, požiadavka už bola schválená. |
 | `Rt` | Požiadané náhradné voľno (TOIL) | Áno, admin ho schváli alebo zamietne. |
 | `At` | Schválené náhradné voľno (TOIL) | Nie, požiadavka už bola schválená. |
+| `R` | Požiadaná iná neprítomnosť (Other) | Áno, admin ju schváli alebo zamietne. |
+| `A` | Schválená iná neprítomnosť (Other) | Nie, požiadavka už bola schválená. |
 | `D` | Lekár (Doctor) | Nie je to žiadosť o povolenie; ide o nahlásenie neprítomnosti. |
 | `S` | PN / choroba (Sick) | Nie je to žiadosť o povolenie; ide o nahlásenie neprítomnosti. |
 
 Víkendy a štátne sviatky sú farebne odlíšené a do žiadosti sa nezapočítavajú ako pracovné dni.
+
+`A` a `Ah` označujú rôzne typy záznamov: `A` patrí typu **Other**, `Ah` typu **Holiday**. Typ a stav neprítomnosti sa vždy zobrazia aj po prejdení myšou nad označením, spolu s prípadnou poznámkou a údajmi o schválení.
 
 ## Dôležité pravidlo pre Doctor a Sick
 

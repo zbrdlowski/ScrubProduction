@@ -298,7 +298,7 @@ Overenie: php tests/product_builder_pagination_test.php prechádza všetkých 2 
 
 V editácii je vedľa SKU tlačidlo s prútikom **Vygenerovať nové SKU / Generate new SKU**. Postup: otvoriť listing cez Upraviť, kliknúť na prútik a následne na Uložiť zmeny produktu. Kliknutie vytvorí iba návrh vo formulári; pôvodné SKU v databáze sa zmení až pri úspešnom uložení. Zrušenie editácie ponechá pôvodné SKU. Návrh možno ďalej upraviť ručne.
 
-Prefix zodpovedá aktuálnemu bundle, napríklad P_, G_ alebo TFP_, nasledovaný 20 náhodnými hexadecimálnymi znakmi. Server overí dostupnosť návrhu; pri uložení jedinečnosť znovu chráni databáza. Pre nový produkt naďalej funguje automatické generovanie pri uložení prázdneho SKU. Pri existujúcom produkte treba použiť prútik alebo zadať SKU ručne.
+Prefix zodpovedá aktuálnemu bundle, napríklad P_, G_ alebo TFP_, nasledovaný náhodnou číslicou 0–9 a 19 náhodnými hexadecimálnymi znakmi 0–9/A–F. Prvý znak za podtržníkom je vždy číslica, aby sa generované SKU neplietli s pomenovanými importnými prefixmi podkategórií; dĺžka prípony zostáva 20 znakov. Server overí dostupnosť návrhu; pri uložení jedinečnosť znovu chráni databáza. Pre nový produkt naďalej funguje automatické generovanie pri uložení prázdneho SKU. Pri existujúcom produkte treba použiť prútik alebo zadať SKU ručne.
 
 Počas generovania je uloženie pozastavené. Oneskorená odpoveď neprepíše novšiu ručnú úpravu, zmenený bundle ani iný otvorený produkt. Chyba generovania zachová obsah poľa. Akcia používa existujúce oprávnenia editora a CSRF ochranu; na stránkach iba na čítanie sa nezobrazuje.
 
@@ -372,7 +372,7 @@ Nasadenie: nahrajte obsah **.cache/product-builder/product-builder-layout.zip** 
 
 ## Prefix automatického SKU
 
-Nové produkty s nevyplneným SKU dostanú prefix podľa zvoleného Bundle type, napríklad P_, G_, S_, GP_ alebo GFPS_. Nasleduje pôvodný náhodný kód s 20 hexadecimálnymi znakmi. Ručne zadané aj existujúce SKU zostávajú zachované vrátane starého formátu DS-. Neskoršia zmena bundle automaticky neprepisuje SKU.
+Nové produkty s nevyplneným SKU dostanú prefix podľa zvoleného Bundle type, napríklad P_, G_, S_, GP_ alebo GFPS_. Nasleduje náhodná číslica 0–9 a 19 náhodných hexadecimálnych znakov 0–9/A–F, spolu 20 znakov. Rovnaký formát používa tlačidlo na vygenerovanie nového SKU. Ručne zadané aj existujúce SKU zostávajú zachované vrátane starého formátu DS-. Neskoršia zmena bundle automaticky neprepisuje SKU.
 
 Nasadenie: nahrajte **scripts/product_builder/service.php** alebo obsah **.cache/product-builder/product-builder-sku-prefix.zip** so zachovaním adresárov. SQL import nie je potrebný. Kompletný product-builder-upload.zip obsahuje aktuálnu verziu.
 
@@ -448,7 +448,7 @@ Frontend tohto modulu vrátane validácií a hlásení podporuje slovenčinu a a
 - Formulár zobrazuje iba typy položiek daného bundle. Každý typ môže obsahovať viac položiek. Prepínanie typov v rozpracovanom formulári zachová ich hodnoty do obnovenia stránky.
 - Špecifická kategória: modal značka → model → roky/modelcode zo `scrubdata`. Nový model sa vytvára pôvodným nástrojom Models Database v novej karte; potom kliknite na **Refresh models**. Platí existujúce oprávnenie editora Models Database.
 - UNI kategória: značka → názov kategórie, s tooltipom zahrnutých modelov. Správa umožňuje pridať, upraviť alebo vymazať nepoužívanú kategóriu a upraviť obe ceny.
-- Produkty sa ukladajú transakčne s položkami. SKU je možné zadať pri vytvorení aj zmeniť pri editácii, napríklad na existujúce SKU zo Shoptetu. Limit je 80 znakov; úvodné nuly a veľkosť písmen sa zachovajú, okrajové medzery sa odstránia. UNIQUE index odmietne duplicity aj pri rozdielnej veľkosti písmen. Prázdne SKU nového produktu vytvorí server vo formáte `Bundle type_` + 20 náhodných hexadecimálnych znakov, napríklad `P_`, `G_`, `S_` alebo `GP_` ako prefix. Existujúce SKU sa pri bežnej úprave zachová a nemožno ho vymazať.
+- Produkty sa ukladajú transakčne s položkami. SKU je možné zadať pri vytvorení aj zmeniť pri editácii, napríklad na existujúce SKU zo Shoptetu. Limit je 80 znakov; úvodné nuly a veľkosť písmen sa zachovajú, okrajové medzery sa odstránia. UNIQUE index odmietne duplicity aj pri rozdielnej veľkosti písmen. Prázdne SKU nového produktu vytvorí server vo formáte `Bundle type_` + náhodná číslica 0–9 + 19 náhodných hexadecimálnych znakov 0–9/A–F, napríklad `P_`, `G_`, `S_` alebo `GP_` ako prefix. Existujúce SKU sa pri bežnej úprave zachová a nemožno ho vymazať.
 - Komponent P má pole **Product code**: presná zhoda s `items.barcode` načíta **Component name** z `items.description` a **Color** z `items.color`. Obe polia možno upraviť. Neznámy alebo nejednoznačný kód zobrazí hlásenie a umožní ručné zadanie. Uložený názov a farba sú súčasťou komponentu; neskoršie zmeny skladu ich samy neprepíšu.
 - V zozname **Saved products** tlačidlo v stĺpci **Components** rozbalí typy, názvy, kódy, farby, množstvá a poznámky komponentov. Funguje aj pre používateľov s prístupom iba na čítanie.
 - Identifikátor odoslania zabraňuje vytvoreniu druhého produktu pri opakovanom odoslaní rovnakého formulára. Verzia záznamu zabraňuje prepísaniu novších úprav iného používateľa.
