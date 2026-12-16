@@ -5145,12 +5145,19 @@ $deptOptions = [
 
     if (type === 'WARRANTY') {
       applyFollowupSplitItemState($panel, false);
-      $checkbox.prop('checked', false).prop('disabled', true);
-      $checkboxWrap.hide();
-      $ddpState.show();
+      $checkbox.prop('checked', isEuShipping).prop('disabled', true);
       $splitInvoiceState.hide();
-      $state.text('DDP 5.00 EUR').removeClass('bg-secondary bg-danger').addClass('bg-info');
-      $hint.text('Warranty claim creates an invoiceable DDP order with default Customs / DDP value 5.00 EUR.');
+      if (isEuShipping) {
+        $checkboxWrap.show();
+        $ddpState.hide();
+        $state.text('Do not invoice').removeClass('bg-secondary bg-info').addClass('bg-danger');
+        $hint.text('EU warranty claim creates a zero-value order without an invoice or Customs / DDP charge.');
+      } else {
+        $checkboxWrap.hide();
+        $ddpState.show();
+        $state.text('DDP 5.00 EUR').removeClass('bg-secondary bg-danger').addClass('bg-info');
+        $hint.text('Non-EU warranty claim creates an invoiceable DDP order with default Customs / DDP value 5.00 EUR.');
+      }
       return;
     }
 

@@ -114,11 +114,13 @@ if ($orderId <= 0 || !isset($allowedTypes[$followupType])) {
 
 $isWarrantyClaim = $followupType === 'WARRANTY';
 $isSplitOrder = $followupType === 'SPLIT';
-$isSplitOutsideEu = $isSplitOrder && !ordersIsEuShipping($conn, $orderId);
-$warrantyDdpAmount = $isWarrantyClaim ? 5.00 : 0.0;
+$isEuShipping = ($isWarrantyClaim || $isSplitOrder) && ordersIsEuShipping($conn, $orderId);
+$isWarrantyOutsideEu = $isWarrantyClaim && !$isEuShipping;
+$isSplitOutsideEu = $isSplitOrder && !$isEuShipping;
+$warrantyDdpAmount = $isWarrantyOutsideEu ? 5.00 : 0.0;
 $splitInvoiceAmount = $isSplitOutsideEu ? 5.00 : 0.0;
 if ($isWarrantyClaim) {
-  $doNotInvoice = 0;
+  $doNotInvoice = $isEuShipping ? 1 : 0;
 }
 if ($isSplitOrder) {
   $doNotInvoice = $isSplitOutsideEu ? 0 : 1;
@@ -283,7 +285,7 @@ if ($isSplitOutsideEu) {
   $followupMeta['invoice_reason'] = 'Non-EU order split';
 }
 $sourceMeta['_followup'] = $followupMeta;
-if ($isWarrantyClaim) {
+if ($isWarrantyOutsideEu) {
   $sourceMeta['customs_ddp_enabled'] = 1;
   $sourceMeta['customs_ddp_amount'] = $warrantyDdpAmount;
   $sourceMeta['customs_ddp_note'] = 'Warranty claim DDP';
