@@ -330,6 +330,8 @@ function mapEbayRow_(r, lineNo, countryLookup) {
   const sku = val_(r, 'Custom label');
   const itemName = val_(r, 'Item title');
   const variation = val_(r, 'Variation details');
+  const buyerCountry = normalizeCountry_(val_(r, 'Buyer country'), countryLookup);
+  const deliveryCountry = normalizeCountry_(firstValue_(r, ['Post to country', 'Ship To Country']), countryLookup);
   const options = pickNonEmpty_(r, [
     'Buyer note',
     'My item note',
@@ -352,7 +354,7 @@ function mapEbayRow_(r, lineNo, countryLookup) {
     external_order_id: val_(r, 'Order number'),
     order_date: val_(r, 'Sale date'),
     status: val_(r, 'Tax status') || 'imported',
-    currency: detectCurrency_(val_(r, 'Sold for')),
+    currency: detectCurrency_(val_(r, 'Sold for'), buyerCountry || deliveryCountry),
     exchange_rate: '',
     email: val_(r, 'Buyer email'),
     phone: textCell_(firstValue_(r, ['Post to phone', 'Ship To Phone'])),
@@ -362,7 +364,7 @@ function mapEbayRow_(r, lineNo, countryLookup) {
     bill_house_number: '',
     bill_city: val_(r, 'Buyer city'),
     bill_zip: firstValue_(r, ['Buyer postcode', 'Buyer Zip']),
-    bill_country: normalizeCountry_(val_(r, 'Buyer country'), countryLookup),
+    bill_country: buyerCountry,
     bill_company_id: '',
     bill_vat_id: val_(r, 'Buyer tax identifier value'),
     delivery_name: firstValue_(r, ['Post to name', 'Ship To Name']),
@@ -371,7 +373,7 @@ function mapEbayRow_(r, lineNo, countryLookup) {
     delivery_house_number: '',
     delivery_city: firstValue_(r, ['Post to city', 'Ship To City']),
     delivery_zip: firstValue_(r, ['Post to postcode', 'Ship To Zip']),
-    delivery_country: normalizeCountry_(firstValue_(r, ['Post to country', 'Ship To Country']), countryLookup),
+    delivery_country: deliveryCountry,
     customer_ip: '',
     customer_note: val_(r, 'Buyer note'),
     internal_note: val_(r, 'My item note'),
@@ -558,17 +560,43 @@ function joinNonEmpty_(values, separator) {
   return values.map(v => String(v || '').trim()).filter(Boolean).join(separator);
 }
 
-function detectCurrency_(moneyText) {
-  const value = String(moneyText || '').trim();
-  if (value.includes('US $')) return 'USD';
+function detectCurrency_(moneyText, buyerCountry) {
+  const value = String(moneyText || '').trim().toUpperCase();
+  // An explicit currency always wins: a customer may buy in a foreign currency.
+  const code = value.match(/(?:^|[^A-Z])(USD|AUD|CAD|NZD|SGD|HKD|EUR|GBP)(?=$|[^A-Z])/);
+  if (code) return code[1];
+  const dollarPrefix = value.match(/\b(US|AU|CA|NZ|SG|HK|A|C|S)\s*\$/);
+  if (dollarPrefix) {
+    const currencies = {
+      US: 'USD', AU: 'AUD', A: 'AUD', CA: 'CAD', C: 'CAD',
+      NZ: 'NZD', SG: 'SGD', S: 'SGD', HK: 'HKD'
+    };
+    return currencies[dollarPrefix[1]];
+  }
   if (value.includes('€')) return 'EUR';
   if (value.includes('£')) return 'GBP';
+  if (value.includes('$')) {
+    // Bare $ is ambiguous. Use the buyer's country as the requested heuristic;
+    // other or missing countries use USD, including USD purchases from the EU.
+    const country = normalizeCountryKey_(buyerCountry);
+    const dollarCountries = [
+      ['AUD', ['au', 'aus', 'australia']],
+      ['CAD', ['ca', 'can', 'canada', 'kanada']],
+      ['NZD', ['nz', 'nzl', 'new zealand', 'novy zeland']],
+      ['SGD', ['sg', 'sgp', 'singapore', 'singapur']],
+      ['HKD', ['hk', 'hkg', 'hong kong', 'hongkong']]
+    ];
+    const match = dollarCountries.find(([, countries]) => countries.includes(country));
+    return match ? match[0] : 'USD';
+  }
   return '';
 }
 
 function moneyNumber_(moneyText) {
   let value = String(moneyText || '').trim();
-  value = value.replace(/US \$/g, '').replace(/[€£$]/g, '').replace(/\s/g, '').replace(',', '.');
+  value = value.replace(/USD|AUD|CAD|NZD|SGD|HKD|EUR|GBP/gi, '')
+    .replace(/\b(?:US|AU|CA|NZ|SG|HK|A|C|S)\s*\$/gi, '')
+    .replace(/[€£$]/g, '').replace(/\s/g, '').replace(',', '.');
   return value;
 }
 

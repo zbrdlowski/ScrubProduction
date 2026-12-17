@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/payout_order_currency.php';
+
 function omega_export_table_exists(PDO $pdo, string $table): bool
 {
     if ($pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite') {
@@ -185,29 +187,44 @@ function omega_export_decode_json(?string $json): array
     return is_array($decoded) ? $decoded : [];
 }
 
-function omega_export_find_payout(PDO $pdo, int $orderId, string $orderNumber, string $from, string $to): ?array
+function omega_export_find_payout(PDO $pdo, int $orderId, string $orderNumber, string $from, string $to, string $externalOrderId = ''): ?array
 {
+    // The range selects newly imported orders/payouts. A payout imported before
+    // its order is still valid, but later reports must not leak into this batch.
     $stmt = $pdo->prepare('
         SELECT t.id, t.exchange_rate, t.gross_payout_amount, t.gross_transaction_amount,
                t.transaction_currency, t.payout_currency, i.imported_at
         FROM accounting_payout_transactions t
         JOIN accounting_payout_imports i ON i.id = t.import_id
         WHERE t.transaction_type = \'ORDER\'
-          AND t.exchange_rate IS NOT NULL
-          AND (t.matched_order_id = :order_id OR t.order_number = :order_number)
-          AND DATE(i.imported_at) >= :from_date
+          AND (t.matched_order_id = :order_id OR (t.matched_order_id IS NULL
+               AND t.order_number <> \'\' AND t.order_number IN (:order_number, :external_order_id)))
           AND DATE(i.imported_at) <= :to_date
         ORDER BY i.imported_at DESC, t.id DESC
-        LIMIT 1
     ');
     $stmt->execute([
         ':order_id' => $orderId,
         ':order_number' => $orderNumber,
-        ':from_date' => $from,
+        ':external_order_id' => $externalOrderId,
         ':to_date' => $to,
     ]);
-    $row = $stmt->fetch(PDO::FETCH_ASSOC);
-    return $row ?: null;
+    $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    if (!$rows) {
+        return null;
+    }
+    $currency = accounting_payout_resolve_currency($rows);
+    $payout = $rows[0];
+    if ($currency !== null) {
+        foreach ($rows as $row) {
+            // Skip item-detail rows with '--' instead of selecting them as the payment.
+            if (strtoupper(trim((string) $row['transaction_currency'])) === $currency) {
+                $payout = $row;
+                break;
+            }
+        }
+    }
+    $payout['transaction_currency'] = $currency;
+    return $payout;
 }
 
 function omega_export_base_orders(PDO $pdo, string $from, string $to): array
@@ -249,6 +266,9 @@ function omega_export_late_payout_orders(PDO $pdo, string $from, string $to): ar
               AND manual_item.restored_at IS NULL
           )'
         : '';
+    $numberMatch = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite'
+        ? 't.order_number IN (o.order_number, o.external_order_id)'
+        : 'BINARY t.order_number IN (BINARY o.order_number, BINARY o.external_order_id)';
     $stmt = $pdo->prepare('
         SELECT DISTINCT o.id, o.order_number, o.external_order_id, o.imported_at, o.order_date,
                o.currency, o.total, o.financial_total_value, o.financial_total_currency,
@@ -256,15 +276,16 @@ function omega_export_late_payout_orders(PDO $pdo, string $from, string $to): ar
                c.name AS customer_name, c.email AS customer_email, c.phone AS customer_phone
         FROM accounting_payout_transactions t
         JOIN accounting_payout_imports i ON i.id = t.import_id
-        JOIN orders o ON (o.id = t.matched_order_id OR BINARY o.order_number = BINARY t.order_number)
+        JOIN orders o ON (o.id = t.matched_order_id
+            OR (t.matched_order_id IS NULL AND ' . $numberMatch . '))
         JOIN order_sources os ON os.id = o.source_id AND os.code = \'EBAY\'
         LEFT JOIN customers c ON c.id = o.customer_id
         LEFT JOIN accounting_omega_export_items exported ON exported.order_id = o.id
         WHERE exported.id IS NULL
           ' . $manualInvoiceFilter . '
-          AND UPPER(COALESCE(o.currency, \'EUR\')) <> \'EUR\'
+          AND (UPPER(TRIM(COALESCE(t.transaction_currency, \'\'))) <> \'EUR\'
+               OR UPPER(TRIM(COALESCE(o.currency, \'\'))) <> \'EUR\')
           AND t.transaction_type = \'ORDER\'
-          AND t.exchange_rate IS NOT NULL
           AND DATE(i.imported_at) BETWEEN :from_date AND :to_date
         ORDER BY o.imported_at, o.id
     ');
@@ -293,16 +314,38 @@ function omega_export_collect_candidates(PDO $pdo, string $from, string $to, str
     $blocked = [];
     foreach ($orders as $order) {
         $source = strtoupper((string) $order['source_code']);
-        $currency = strtoupper((string) ($order['currency'] ?: 'EUR'));
+        $currency = strtoupper(trim((string) ($order['currency'] ?? '')));
         $payout = null;
         $basis = 'ORDER_IMPORT';
-        if ($source === 'EBAY' && $currency !== 'EUR') {
-            $payout = omega_export_find_payout($pdo, (int) $order['id'], (string) $order['order_number'], $from, $to);
-            if (!$payout) {
-                $waiting[] = $order;
-                continue;
+        if ($source === 'EBAY') {
+            // Never use the country estimate (or assume EUR for a missing
+            // currency) when the actual transaction currency is available.
+            $matchedPayout = omega_export_find_payout($pdo, (int) $order['id'],
+                (string) $order['order_number'], $from, $to, (string) $order['external_order_id']);
+            if ($matchedPayout) {
+                $currency = (string) $matchedPayout['transaction_currency'];
+                if ($currency === '') {
+                    $order['block_reason'] = 'Payout obsahuje chýbajúcu alebo rozpornú menu transakcie.';
+                    $blocked[] = $order;
+                    continue;
+                }
+                $order['currency'] = $currency;
             }
-            $basis = 'PAYOUT_IMPORT';
+            if ($currency !== 'EUR') {
+                if (!$matchedPayout) {
+                    $waiting[] = $order;
+                    continue;
+                }
+                if (strtoupper(trim((string) $matchedPayout['payout_currency'])) !== 'EUR'
+                    || omega_export_decimal($matchedPayout['exchange_rate']) <= 0
+                    || omega_export_decimal($matchedPayout['gross_payout_amount']) <= 0) {
+                    $order['block_reason'] = 'Payout nemá platný kurz a kladnú hrubú sumu v EUR.';
+                    $blocked[] = $order;
+                    continue;
+                }
+                $payout = $matchedPayout;
+                $basis = 'PAYOUT_IMPORT';
+            }
         } elseif ($source === 'CUSTOM') {
             $basis = 'CUSTOM_NOT_EXPORTED';
         }
@@ -310,7 +353,7 @@ function omega_export_collect_candidates(PDO $pdo, string $from, string $to, str
         $total = $payout
             ? omega_export_decimal($payout['gross_payout_amount'])
             : omega_export_decimal($order['financial_total_value'] ?? null);
-        if ($total <= 0) {
+        if (!$payout && $total <= 0) {
             $total = omega_export_decimal($order['total']);
         }
         if ($total <= 0) {

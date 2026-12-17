@@ -42,7 +42,7 @@ objednávku tlačidlom **Vrátiť** znovu zaradiť do ponuky OMEGA exportu.
 ## Čo znamenajú karty
 
 - **Pripravené objednávky** – majú všetky potrebné údaje a môžu ísť do balíka.
-- **Čakajú na payout** – cudzo-menové eBay objednávky, ku ktorým ešte chýba importovaný payout s kurzom.
+- **Čakajú na payout** – eBay objednávky v cudzej alebo neznámej mene, ku ktorým k zvolenému koncovému dátumu chýba payout.
 - **Neexportované Custom** – všetky zákazkové objednávky, ktoré ešte neboli zaradené do žiadneho nemenného balíka.
 - **Blokované chybou dát** – objednávky s chýbajúcou alebo neplatnou fakturovanou sumou či iným povinným údajom.
 
@@ -50,7 +50,7 @@ objednávku tlačidlom **Vrátiť** znovu zaradiť do ponuky OMEGA exportu.
 
 - **Shoptet** – objednávky importované vo zvolenom intervale.
 - **eBay v EUR** – objednávky importované vo zvolenom intervale.
-- **eBay v inej mene** – iba objednávky, ku ktorým bol vo zvolenom intervale importovaný payout s kurzom. Môže ísť aj o staršiu objednávku.
+- **eBay v inej alebo neznámej mene** – skutočnú menu overuje payout aj pri prázdnej alebo nesprávnej mene objednávky. Vyberú sa nové objednávky s už dostupným payoutom (aj zo skoršieho dátumu) a staršie objednávky s payoutom importovaným vo zvolenom intervale. Payouty po koncovom dátume sa nezohľadnia.
 - **Custom** – všetky výrobné objednávky so zdrojom CUSTOM, ktoré ešte neboli zaradené do žiadneho nemenného balíka. Dátum ich pridania výber neobmedzuje.
 
 Objednávka bez kladnej fakturovanej sumy sa zobrazí ako blokovaná a do balíka sa nezaradí.
@@ -74,7 +74,9 @@ Seed je posledný použitý číselný kód zákazníka. Bežne ho nemeňte. Ak 
 - Krajiny mimo EÚ používajú typ `15t`, dopravu `15s` a nulovú DPH.
 - V položke R02 je množstvo samostatne a jednotková cena je bez DPH.
 - Firemné objednávky majú v každej položke R02 vrátane dopravy v stĺpci BB (Oddiel KVDPH) hodnotu `A1`. Rozhoduje názov firmy alebo IČO vo fakturačnej adrese, rovnako ako pri ikonke budovy v objednávkach. Ostatné objednávky ponechávajú hodnotu `X`.
-- Pri cudzej mene sa použije suma v EUR a kurz zo spárovaného payoutu.
+- Pri cudzej mene sa použije hrubá suma v EUR pred odpočítaním poplatkov a kurz zo spárovaného payoutu. Čisté Netto po poplatkoch nie je fakturovanou sumou.
+- Chýbajúca mena bez payoutu už neznamená EUR. Payout s neplatným kurzom, chýbajúcou hrubou sumou, výplatnou menou inou ako EUR alebo rozpornými menami transakcie objednávku zablokuje.
+- Oprava meny nemení už uložené sumy a kurzy nemenných balíkov.
 
 ## Technická inštalácia
 

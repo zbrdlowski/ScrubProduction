@@ -240,7 +240,7 @@ natcasesort($manualCustomers);
 
   <div class="row">
     <div class="col-6 col-xl-3"><div class="card omega-export-stat omega-export-ready"><div class="card-body"><h3><?= count($candidates['ready']) ?></h3><div>Pripravené objednávky<?= accountingUiInfo('Majú potrebné údaje a po zaškrtnutí môžu ísť do balíka.') ?></div></div></div></div>
-    <div class="col-6 col-xl-3"><div class="card omega-export-stat omega-export-waiting"><div class="card-body"><h3><?= count($candidates['waiting']) ?></h3><div>Čakajú na payout<?= accountingUiInfo('Cudzo-menové eBay objednávky bez importovaného payoutu a kurzu.') ?></div></div></div></div>
+    <div class="col-6 col-xl-3"><div class="card omega-export-stat omega-export-waiting"><div class="card-body"><h3><?= count($candidates['waiting']) ?></h3><div>Čakajú na payout<?= accountingUiInfo('eBay objednávky v cudzej alebo neznámej mene, ku ktorým ešte chýba payout.') ?></div></div></div></div>
     <div class="col-6 col-xl-3"><div class="card omega-export-stat omega-export-custom"><div class="card-body"><h3><?= count(array_filter($candidates['ready'], static function (array $r): bool { return $r['source_code'] === 'CUSTOM'; })) ?></h3><div>Custom v intervale<?= accountingUiInfo('Neexportované Custom objednávky importované v zvolenom intervale.') ?></div></div></div></div>
     <div class="col-6 col-xl-3"><div class="card omega-export-stat omega-export-blocked"><div class="card-body"><h3><?= count($candidates['blocked']) ?></h3><div>Blokované chybou dát<?= accountingUiInfo('Tieto objednávky nemožno exportovať, kým sa neopraví uvedený dôvod.') ?></div></div></div></div>
   </div>
@@ -298,7 +298,7 @@ natcasesort($manualCustomers);
     <div class="card-header"><h3 class="card-title">Čakajúce a blokované objednávky</h3><div class="card-tools"><button class="btn btn-tool" type="button" data-card-widget="collapse"><i class="fas fa-plus"></i></button></div></div>
     <div class="card-body table-responsive p-0">
       <table class="table table-sm mb-0"><thead><tr><th>Objednávka</th><th>Zdroj</th><th>Mena</th><th>Dôvod</th></tr></thead><tbody>
-      <?php foreach ($candidates['waiting'] as $row): ?><tr><td><?= omegaExportH($row['order_number']) ?></td><td>EBAY</td><td><?= omegaExportH($row['currency']) ?></td><td>V zvolenom období ešte nebol naimportovaný payout s kurzom.</td></tr><?php endforeach; ?>
+      <?php foreach ($candidates['waiting'] as $row): ?><tr><td><?= omegaExportH($row['order_number']) ?></td><td>EBAY</td><td><?= omegaExportH($row['currency']) ?></td><td>K dátumu „Import objednávok do“ chýba payout potvrdzujúci menu a prepočet do EUR.</td></tr><?php endforeach; ?>
       <?php foreach ($candidates['blocked'] as $row): ?><tr><td><?= omegaExportH($row['order_number']) ?></td><td><?= omegaExportH($row['source_code']) ?></td><td><?= omegaExportH($row['currency']) ?></td><td><?= omegaExportH($row['block_reason']) ?></td></tr><?php endforeach; ?>
       </tbody></table>
     </div>

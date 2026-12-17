@@ -8,6 +8,7 @@ require_once dirname(__DIR__, 2) . '/includes/conn.php';
 require_once __DIR__ . '/access.php';
 require_once __DIR__ . '/payout_helpers.php';
 require_once __DIR__ . '/payout_matching.php';
+require_once __DIR__ . '/payout_order_currency.php';
 
 function accounting_payout_redirect(array $params): void
 {
@@ -125,6 +126,7 @@ try {
         if ($findImport->fetchColumn()) {
             $pdo->beginTransaction();
             $fileRematched = accounting_payout_rematch_rows($pdo, $parsed['rows']);
+            accounting_payout_sync_report_currencies($pdo, $parsed['rows']);
             $pdo->commit();
             $summary['existing_files']++;
             $summary['matched'] += $fileRematched;
@@ -181,6 +183,7 @@ try {
             ':id' => $importId,
         ]);
         $fileRematched = accounting_payout_rematch_rows($pdo, $parsed['rows']);
+        accounting_payout_sync_report_currencies($pdo, $parsed['rows']);
         $pdo->commit();
 
         $summary['files']++;

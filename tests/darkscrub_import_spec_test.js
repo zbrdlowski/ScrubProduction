@@ -305,6 +305,96 @@ test('eBay missing contact fields stay empty instead of using tax or item postal
   assert.equal(actual.delivery_street, '');
 });
 
+test('bare eBay dollar follows buyer country, including country names and three-letter codes', () => {
+  const cases = [
+    ['US', 'USD'], ['USA', 'USD'], ['United States', 'USD'],
+    ['AU', 'AUD'], ['AUS', 'AUD'], ['Australia', 'AUD'], ['Austrália', 'AUD'],
+    ['CA', 'CAD'], ['CAN', 'CAD'], ['Canada', 'CAD'], ['Kanada', 'CAD'],
+    ['NZ', 'NZD'], ['NZL', 'NZD'], ['New Zealand', 'NZD'], ['Nový Zéland', 'NZD'],
+    ['SG', 'SGD'], ['Singapore', 'SGD'], ['HK', 'HKD'], ['Hong Kong', 'HKD']
+  ];
+  for (const [country, currency] of cases) {
+    const record = { ...ebayModern, 'Buyer Country': country, 'Sold For': '$269.90' };
+    const actual = generateEbay(record);
+    assert.equal(actual.currency, currency, country);
+    assert.equal(actual.total_price_with_vat, '269.90');
+    assert.equal(actual.price_to_pay, '269.90');
+    assert.deepEqual(actual.source_raw_json, record);
+  }
+});
+
+test('bare dollar defaults to USD for other or missing countries, including the Polish order', () => {
+  for (const country of ['PL', 'Poland', 'DE', '', '__proto__']) {
+    const actual = generateEbay({
+      ...ebayModern, 'Buyer Country': country, 'Ship To Country': '', 'Sold For': '$269.90'
+    });
+    assert.equal(actual.currency, 'USD', country);
+  }
+});
+
+test('buyer country takes priority and missing buyer falls back to either shipping country alias', () => {
+  assert.equal(generateEbay({
+    ...ebayModern, 'Buyer Country': 'Canada', 'Ship To Country': 'Australia', 'Sold For': '$269.90'
+  }).currency, 'CAD');
+  assert.equal(generateEbay({
+    ...ebayModern, 'Buyer Country': '', 'Ship To Country': 'Australia', 'Sold For': '$269.90'
+  }).currency, 'AUD');
+  assert.equal(generateEbay({
+    ...ebayLegacy, 'Buyer country': '', 'Post to country': 'New Zealand', 'Sold for': '$269.90'
+  }).currency, 'NZD');
+});
+
+test('dollar country detection uses the existing COUNTRIES dictionary', () => {
+  const record = { ...ebayModern, 'Buyer Country': 'Australien', 'Sold For': '$269.90' };
+  const actual = generate([headers], {
+    EBAY_RAW: [Object.keys(record), Object.values(record)],
+    COUNTRIES: [['Country', 'Two_Letters'], ['Australien', 'AU']]
+  })[0];
+  assert.equal(actual.currency, 'AUD');
+  assert.equal(actual.bill_country, 'AU');
+});
+
+test('explicit dollar prefixes override country and are stripped from all monetary fields', () => {
+  const cases = [
+    ['US $', 'USD'], ['US$', 'USD'], ['us\u00a0$', 'USD'],
+    ['A$', 'AUD'], ['AU $', 'AUD'], ['C$', 'CAD'], ['CA$', 'CAD'],
+    ['NZ$', 'NZD'], ['S$', 'SGD'], ['SG$', 'SGD'], ['HK$', 'HKD']
+  ];
+  for (const [prefix, currency] of cases) {
+    const actual = generateEbay({
+      ...ebayModern, 'Buyer Country': 'NZ', 'Sold For': prefix + '269.90',
+      'Shipping And Handling': prefix + '14.90', 'Paid On Date': '2026-12-17'
+    });
+    assert.equal(actual.currency, currency, prefix);
+    for (const field of ['total_price_with_vat', 'price_to_pay', 'amount_paid',
+      'item_unit_price_with_vat', 'item_total_price_with_vat']) {
+      assert.equal(actual[field], '269.90', prefix + ' ' + field);
+    }
+    assert.equal(actual.shipping_price, '14.90', prefix);
+  }
+});
+
+test('explicit ISO currencies and euro or pound symbols override buyer country', () => {
+  const cases = [
+    ['USD269.90', 'USD'], ['269.90 AUD', 'AUD'], ['CAD $269.90', 'CAD'],
+    ['NZD 269.90', 'NZD'], ['SGD 269.90', 'SGD'], ['HKD 269.90', 'HKD'],
+    ['269,90 €', 'EUR'], ['£269.90', 'GBP'], ['EUR 269.90', 'EUR'], ['GBP 269.90', 'GBP']
+  ];
+  for (const [price, currency] of cases) {
+    const actual = generateEbay({ ...ebayModern, 'Buyer Country': 'AU', 'Sold For': price });
+    assert.equal(actual.currency, currency, price);
+    assert.equal(actual.price_to_pay, '269.90', price);
+  }
+});
+
+test('country does not invent a currency for empty or symbol-free prices', () => {
+  for (const price of ['', '269.90']) {
+    const actual = generateEbay({ ...ebayModern, 'Buyer Country': 'AU', 'Sold For': price });
+    assert.equal(actual.currency, '');
+    assert.equal(actual.price_to_pay, price);
+  }
+});
+
 test('output contact columns receive text formatting before values are written', () => {
   const loaded = load({ EBAY_RAW: [Object.keys(ebayModern), Object.values(ebayModern)] });
   loaded.context.generateDarkScrubImport();

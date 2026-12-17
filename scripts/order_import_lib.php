@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 require_once dirname(__DIR__) . '/includes/orders_address_helpers.php';
+require_once __DIR__ . '/accounting/payout_order_currency.php';
 if (session_status() === PHP_SESSION_NONE) {
   session_start();
 }
@@ -563,6 +564,7 @@ function oi_upsert_order_header_mysqli(mysqli $conn, int $sourceId, string $exte
     $upd->bind_param('sssdssssii', $order_number, $order_date, $currency, $total, $payment_method, $shipping_method, $note, $source_meta, $customer_id, $id);
     $upd->execute();
     $upd->close();
+    accounting_payout_sync_order_currency($conn, $id);
     return $id;
   }
 
@@ -579,6 +581,7 @@ function oi_upsert_order_header_mysqli(mysqli $conn, int $sourceId, string $exte
   $ins->execute();
   $id = (int)$ins->insert_id;
   $ins->close();
+  accounting_payout_sync_order_currency($conn, $id);
   return $id;
 }
 ?>

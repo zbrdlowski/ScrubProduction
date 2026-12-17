@@ -215,3 +215,93 @@ Režim `update` obnovuje aj položky (vrátane volania `oi_delete_items_for_orde
 preto ho nepoužívaj iba na opravu kontaktov v rozpracovaných objednávkach.
 Na tieto objednávky treba samostatné cielené doplnenie adries a telefónov z uchovaného raw JSON;
 taká databázová oprava sa v tomto kroku nevykonala.
+
+## Oprava dolárových mien zo 17. 12. 2026
+
+Generátor eBay objednávok rozpoznáva samotný znak `$` podľa krajiny kupujúceho
+(`Buyer Country`). Používa existujúci hárok `COUNTRIES`; podporované bežné názvy
+krajín, dvojpísmenové a trojpísmenové kódy fungujú aj bez neho. Ak krajina
+kupujúceho chýba, použije `Post to country` alebo `Ship To Country`.
+
+| Krajina | Mena pri samotnom `$` |
+| --- | --- |
+| USA | USD |
+| Austrália | AUD |
+| Kanada | CAD |
+| Nový Zéland | NZD |
+| Singapur | SGD |
+| Hongkong | HKD |
+| Ostatné krajiny alebo chýbajúca krajina | USD |
+
+Výslovná mena v cene má prednosť pred krajinou: `US$`, `A$`/`AU$`,
+`C$`/`CA$`, `NZ$`, `S$`/`SG$`, `HK$` a ISO označenia USD, AUD, CAD,
+NZD, SGD, HKD, EUR a GBP. Naďalej fungujú symboly `€` a `£`.
+Pri číselných sumách sa odstráni aj označenie meny, napríklad `A$269.90`
+sa uloží ako mena `AUD` a suma `269.90`. Cena bez symbolu či označenia meny
+sa samotnou krajinou nedopĺňa.
+
+Krajina pri samotnom `$` je dohodnutý odhad, nie dôkaz meny transakcie:
+zákazník môže nakúpiť v inej mene. Výslovné označenie meny preto vždy vyhráva.
+Kontrola 36 objednávok z balíka 67 sa zhodovala s payoutmi pri 35 objednávkach.
+Výnimka `03-15571-98493` má kupujúceho z Kanady, ale payout v USD; samotný `$`
+sa v generátore podľa krajiny vyhodnotí ako CAD. Darkscrub následne použije
+skutočnú menu USD z payoutu podľa pravidiel nižšie; krajina sama menu neurčí.
+
+V Google Apps Scripte nahraď existujúci skript obsahom
+`scripts/google_apps_script/darkscrub_import_spec.js`, ulož ho a znovu
+vygeneruj `DARKSCRUB_IMPORT` z pôvodného `EBAY_RAW`.
+Zmena generátora opravuje nové generovanie. Doplnenie meny existujúcich
+objednávok rieši serverová oprava nižšie; uložené nemenné OMEGA balíky
+zostávajú zachované.
+
+Overenie: `node tests/darkscrub_import_spec_test.js` — 27 testov vrátane
+pôvodnej chyby `$269.90`, krajiny kupujúceho a doručenia, slovníka krajín,
+výslovných mien a zachovania číselných súm.
+
+### Serverové overenie meny z payoutu
+
+Darkscrub používa `transaction_currency` z transakcie typu `ORDER` ako
+potvrdenie pôvodnej meny. Kanada preto neznamená CAD, ak payout uvádza USD.
+Refundácie sa na určenie meny nepoužívajú. Pomocné položkové riadky s
+prázdnou menou alebo `--` sa pri určení meny preskočia; rozhoduje riadok
+platby. Bez platnej meny alebo pri rozporných menách sa mena neprepisuje. Payout už priradený inej objednávke sa nepoužije.
+
+- Pri importe payoutu sa opravia meny jeho spárovaných eBay objednávok.
+  Platí to aj pre opakovaný a prekrývajúci sa report, pričom sa použijú
+  už uložené platobné údaje.
+- Pri vytvorení alebo aktualizácii objednávky sa preverí aj skorší payout
+  podľa ID, externého čísla alebo čísla objednávky. Import v režime `skip`
+  ponechá existujúcu objednávku bez zmeny.
+- Mení sa iba `orders.currency`. Suma `orders.total`, položky, výrobný stav,
+  ručné finančné úpravy v EUR a uložené OMEGA balíky zostávajú zachované.
+- OMEGA preverí payout aj pri historickej chýbajúcej či nesprávnej mene
+  objednávky. Pri cudzej mene použije hrubú sumu v EUR a príslušný kurz.
+  Neznáma mena bez payoutu čaká; neplatný prepočet je blokovaný.
+
+Na server nahraď tieto súbory spolu:
+
+- `scripts/accounting/payout_order_currency.php` (nový helper),
+- `scripts/accounting/import_payout.php`,
+- `scripts/accounting/omega_export_helpers.php`,
+- `scripts/order_import_lib.php`,
+- `includes/accounting_omega_export.php`.
+
+Pre hromadné doplnenie mien z už uložených payoutov nahraj tiež
+`scripts/maintenance/sync_ebay_payout_currencies.php`. Bez parametra `--apply`
+vypíše iba náhľad a databázu nemení. Nepotrebuje migráciu schémy.
+
+```sh
+php scripts/maintenance/sync_ebay_payout_currencies.php
+php scripts/maintenance/sync_ebay_payout_currencies.php --apply
+```
+
+Kontrolu alebo opravu možno obmedziť parametrom `--order=03-15571-98493`.
+Príkaz je opakovateľný, zhodné meny nemení. Staré nemenné OMEGA balíky
+neopravuje; ich opätovné stiahnutie vráti pôvodne uložené sumy.
+
+Overenie serverovej opravy:
+`php tests/accounting_payout_currency_test.php` a
+`php tests/accounting_payout_matching_test.php`. Regresné scenáre zahŕňajú
+Kanadu s USD, chýbajúcu menu, skorší aj neskorší payout, opakovaný report,
+konflikt mien, chybný kurz, iný zdroj objednávky a zachovanie finančných úprav
+aj historických exportov.
