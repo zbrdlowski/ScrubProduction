@@ -102,9 +102,7 @@ $shipLabel = shipAbbrev($ship);
       <td id="ship"    width="15%"><?= htmlspecialchars($date) ?></td>
       <td colspan="2" style="text-align:center; font-size:18px; font-weight:bold; padding:6px;">
         <?= htmlspecialchars($importdate) ?>
-git add -A
-git commit -m "invoices"
-git push      </td>
+      </td>
     </tr>
 
     <!-- Názov položky -->
