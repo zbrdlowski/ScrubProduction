@@ -117,7 +117,7 @@ function omega_export_country_rule(string $countryCode): array
     $countryCode = strtoupper(trim($countryCode));
     $rates = [
         'AT' => 20.0, 'BE' => 21.0, 'BG' => 20.0, 'HR' => 25.0, 'CY' => 19.0,
-        'CZ' => 21.0, 'DK' => 25.0, 'EE' => 22.0, 'FI' => 25.5, 'FR' => 20.0,
+        'CZ' => 21.0, 'DK' => 25.0, 'EE' => 24.0, 'FI' => 25.5, 'FR' => 20.0,
         'DE' => 19.0, 'GR' => 24.0, 'HU' => 27.0, 'IE' => 23.0, 'IT' => 22.0,
         'LV' => 21.0, 'LT' => 21.0, 'LU' => 17.0, 'MT' => 18.0, 'NL' => 21.0,
         'PL' => 23.0, 'PT' => 23.0, 'RO' => 21.0, 'SK' => 23.0, 'SI' => 22.0,
@@ -391,15 +391,74 @@ function omega_export_items(PDO $pdo, int $orderId, string $source): array
     ');
     $stmt->execute([$orderId]);
     $items = [];
+    $seatCoverUpsells = [];
     foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $item) {
         $options = omega_export_decode_json($item['options_json'] ?? null);
         if ($source !== 'CUSTOM' && !empty($options['_auto_generated'])) {
+            if ($options['_auto_generated'] === 'SHOPTET_AUTO_SEATCOVER'
+                && strtoupper(trim((string) $item['item_type_code'])) === 'S') {
+                $seatCoverUpsells[] = $item;
+            }
             continue;
         }
         $item['_options'] = $options;
         $items[] = $item;
     }
+
+    foreach ($seatCoverUpsells as $seatCover) {
+        $parentIndex = null;
+        // The unified importer inserts each generated child after its parent,
+        // copying SKU/custom_label. Synthetic line numbers do not preserve this
+        // relationship, and the same SKU can appear on multiple order lines.
+        foreach ($items as $index => $item) {
+            if (strtoupper(trim((string) $item['item_type_code'])) !== 'G'
+                || (int) $item['id'] >= (int) $seatCover['id']
+                || (string) $item['sku'] !== (string) $seatCover['sku']
+                || (string) $item['custom_label'] !== (string) $seatCover['custom_label']) {
+                continue;
+            }
+            if ($parentIndex === null || (int) $item['id'] > (int) $items[$parentIndex]['id']) {
+                $parentIndex = $index;
+            }
+        }
+        if ($parentIndex === null) {
+            throw new RuntimeException('Objednávka ' . $orderId . ': upsell Seat Cover nemá priradenú grafiku.');
+        }
+        $items[$parentIndex]['_seat_cover_upsell_qty'] = ($items[$parentIndex]['_seat_cover_upsell_qty'] ?? 0.0)
+            + max(omega_export_decimal($seatCover['qty'] ?? 1), 1.0);
+    }
     return $items;
+}
+
+function omega_export_ebay_reference_value(array $items, string $orderNumber): string
+{
+    $reference = '';
+    foreach ($items as $item) {
+        $options = $item['_options'] ?? [];
+        $raw = is_array($options['_source_raw'] ?? null) ? $options['_source_raw'] : [];
+        $value = '';
+        // Current imports expose the field at the top level; older imports may
+        // only keep it in _source_raw. A filled top-level value takes precedence.
+        foreach ([$options, $raw] as $fields) {
+            $candidate = $fields['eBay Reference Value'] ?? null;
+            if (!is_string($candidate) && !is_numeric($candidate)) {
+                continue;
+            }
+            $candidate = omega_export_clean($candidate);
+            if (!in_array(strtoupper($candidate), ['', '-', '--', 'N/A'], true)) {
+                $value = $candidate;
+                break;
+            }
+        }
+        if ($value === '') {
+            continue;
+        }
+        if ($reference !== '' && $reference !== $value) {
+            throw new RuntimeException('Objednávka ' . $orderNumber . ': položky obsahujú rozdielne hodnoty eBay Reference Value.');
+        }
+        $reference = $value;
+    }
+    return $reference;
 }
 
 function omega_export_payload(PDO $pdo, array $order, string $partnerCode): array
@@ -456,16 +515,33 @@ function omega_export_payload(PDO $pdo, array $order, string $partnerCode): arra
             (string) ($item['custom_label'] ?? ''),
             (string) ($item['title'] ?? '')
         );
+        // Split after discounts/payout allocation so the upsell remains exactly
+        // EUR 50 gross per seat cover and only its own graphics line is reduced.
+        $seatCoverQty = (float) ($item['_seat_cover_upsell_qty'] ?? 0.0);
+        $seatCoverGross = round(50.0 * $seatCoverQty, 2);
+        if ($seatCoverQty > 0 && $seatCoverGross > $lineGross) {
+            throw new RuntimeException('Objednávka ' . $order['order_number']
+                . ': cena grafiky nestačí na oddelenie upsellu Seat Cover za 50 € za kus.');
+        }
+        $lineGross = round($lineGross - $seatCoverGross, 2);
         $invoiceItems[] = array_merge($product, [
             'qty' => $qty,
             'unit_gross_eur' => $qty > 0 ? round($lineGross / $qty, 4) : 0.0,
         ]);
+        if ($seatCoverQty > 0) {
+            // Use the seat-cover product mapping, not the inherited graphics SKU.
+            $invoiceItems[] = array_merge(omega_export_product('S'), [
+                'qty' => $seatCoverQty,
+                'unit_gross_eur' => 50.0,
+            ]);
+        }
     }
 
     $countryCode = strtoupper((string) ($address['country'] ?? ''));
     $name = omega_export_clean($address['name'] ?? $order['customer_name'] ?? '');
     $email = omega_export_clean($address['email'] ?? $order['customer_email'] ?? '');
     $phone = omega_export_clean($address['phone'] ?? $order['customer_phone'] ?? '');
+    $ebayReference = $source === 'EBAY' ? omega_export_ebay_reference_value($items, (string) ($order['order_number'] ?: $order['external_order_id'])) : '';
     return [
         'order_id' => (int) $order['id'],
         'source_code' => $source,
@@ -476,6 +552,9 @@ function omega_export_payload(PDO $pdo, array $order, string $partnerCode): arra
         'customer_phone' => $phone,
         'company' => omega_export_clean($address['company'] ?? ''),
         'company_id' => omega_export_clean($address['company_id'] ?? ''),
+        // Document VAT ID is separate from billing company identification:
+        // an eBay tax reference must not turn a private buyer into a company.
+        'vat_id' => $ebayReference !== '' ? $ebayReference : omega_export_clean($address['company_id'] ?? ''),
         // Same billing-address condition as the company icon in includes/orders.php.
         // A company at the shipping address alone does not make this a company invoice.
         'billing_is_company' => strtoupper((string) ($address['type'] ?? '')) === 'BILLING'
@@ -613,7 +692,7 @@ function omega_export_invoice_rows(array $payloads): array
         $header[41] = '1';
         $header[42] = omega_export_number($total);
         $header[46] = omega_export_limit($payload['country_name'], 30);
-        $header[48] = omega_export_limit($payload['company_id'], 50);
+        $header[48] = omega_export_limit($payload['vat_id'] ?? $payload['company_id'], 50); // AW: IC DPH (C025_PartnerIDpreDPH).
         $header[49] = '4019227326/7500';
         $header[50] = 'Ceskoslovenska obchodna banka, a.s.';
         $header[51] = 'Trencín';
@@ -633,7 +712,7 @@ function omega_export_invoice_rows(array $payloads): array
         $header[66] = '1';
         $header[67] = '0';
         $header[69] = '0';
-        $header[70] = omega_export_limit($payload['order_number'], 20);
+        $header[70] = omega_export_limit($payload['order_number'], 20); // BS: VS (C110_VariabilnySymbol), not the invoice number.
         $header[72] = omega_export_clean($payload['company'] !== '' ? $payload['company'] : $payload['customer_name']);
         $header[75] = omega_export_clean($payload['street']);
         $header[76] = omega_export_limit($payload['zip'], 6);
