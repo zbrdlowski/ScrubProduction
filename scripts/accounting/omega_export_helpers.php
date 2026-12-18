@@ -161,15 +161,15 @@ function omega_export_product(string $type, string $customLabel = '', string $ti
         }
     }
     $products = [
-        'P' => ['Motorcycle replacement body panels, molded plastic- 3,5 kg / EU HS code 8714.10 /U.S. HTS code 8714.10.0050/ Made in Italy', '604', '003'],
-        'GFP' => ['Motorcycle replacement body panels, molded plastic with stickers applied – made entirely of plastic 3,5 kg / EU HS code 8714.10 /U.S. HTS code 8714.10.0050 / Made in Slovakia', '601', '006'],
-        'TFP' => ['Motorcycle replacement body panels, molded plastic with stickers applied – made entirely of plastic 3,5 kg / EU HS code 8714.10 /U.S. HTS code 8714.10.0050 / Made in Slovakia', '601', '006'],
-        'GFPS' => ['Motorcycle replacement body panels, molded plastic with stickers applied and motorcycle seat protection – synthetic leather and plastic- 4 kg / EU HS code 8714.10 /U.S. HTS code 8714.10.0050 / Made in Slovakia', '601', '007'],
-        'TFPS' => ['Motorcycle replacement body panels, molded plastic with stickers applied and motorcycle seat protection – synthetic leather and plastic- 4 kg / EU HS code 8714.10 /U.S. HTS code 8714.10.0050 / Made in Slovakia', '601', '007'],
-        'G' => ['Stickers made of vinyl film for the motorcycle, total size 0,63 m2 /EU HS code:3919.90 /US HTS code 3919.90.5060 /Made in Slovakia', '601', '003'],
-        'GS' => ['Stickers made of vinyl film for the motorcycle, total size 0,63 m2 /EU HS code:3919.90 /US HTS code 3919.90.5060 /Made in Slovakia', '601', '003'],
-        'S' => ['Motorcycle seat protection /synthetic leather/ - total size 0,32 m2 /EU HS code 8714.10 /U.S. HTS code 8714.10.0050 / Made in Slovakia', '601', '001'],
-        'L' => ['Motorcycle seat protection /synthetic leather/ - total size 0,32 m2 /EU HS code 8714.10 /U.S. HTS code 8714.10.0050 / Made in Slovakia', '601', '001'],
+        'P' => ['1 Motorcycle replacement body panels, molded plastic- 3,5 kg / EU HS code 8714.10 /U.S. HTS code 8714.10.0050/ Made in Italy', '604', '003'],
+        'GFP' => ['6 Motorcycle replacement body panels, molded plastic with stickers applied – made entirely of plastic 3,5 kg / EU HS code 8714.10 /U.S. HTS code 8714.10.0050 / Made in Slovakia', '601', '006'],
+        'TFP' => ['6- Motorcycle replacement body panels, molded plastic with stickers applied – made entirely of plastic 3,5 kg / EU HS code 8714.10 /U.S. HTS code 8714.10.0050 / Made in Slovakia', '601', '006'],
+        'GFPS' => ['7 Motorcycle replacement body panels, molded plastic with stickers applied and motorcycle seat protection – synthetic leather and plastic- 4 kg / EU HS code 8714.10 /U.S. HTS code 8714.10.0050 / Made in Slovakia', '601', '007'],
+        'TFPS' => ['7- Motorcycle replacement body panels, molded plastic with stickers applied and motorcycle seat protection – synthetic leather and plastic- 4 kg / EU HS code 8714.10 /U.S. HTS code 8714.10.0050 / Made in Slovakia', '601', '007'],
+        'G' => ['5 Stickers made of vinyl film for the motorcycle, total size 0,63 m2 /EU HS code:3919.90 /US HTS code 3919.90.5060 /Made in Slovakia', '601', '003'],
+        'GS' => ['8 Stickers made of vinyl film for the motorcycle, total size 0,63 m2 /EU HS code:3919.90 /US HTS code 3919.90.5060 /Made in Slovakia', '601', '003'],
+        'S' => ['3 Motorcycle seat protection /synthetic leather/ - total size 0,32 m2 /EU HS code 8714.10 /U.S. HTS code 8714.10.0050 / Made in Slovakia', '601', '001'],
+        'L' => ['3- Motorcycle seat protection /synthetic leather/ - total size 0,32 m2 /EU HS code 8714.10 /U.S. HTS code 8714.10.0050 / Made in Slovakia', '601', '001'],
         'M' => ['Carpet - motorcycle mat 100% Nylon - Velours / HS code: 57050030 / HTS code 5705.00.9090 / Country of origin: Slovakia', '601', '000'],
     ];
     if (isset($products[$prefix])) {

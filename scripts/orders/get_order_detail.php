@@ -1563,6 +1563,7 @@ require_once $base . '/includes/orders_workflow_helpers.php';
 require_once $base . '/includes/orders_customs_helpers.php';
 require_once $base . '/includes/orders_pending_contact_helpers.php';
 require_once $base . '/includes/orders_address_helpers.php';
+require_once $base . '/includes/orders_category_display_helpers.php';
 require_once $base . '/includes/orders_multishipping_helpers.php';
 require_once $base . '/includes/get_order_detail_product_spec_selects.php';
 require_once $base . '/includes/shipping_methods.php';
@@ -4202,10 +4203,20 @@ ob_start();
   }
 
   /* Category Info cell */
+  .order-detail-table .g-cat-td {
+    min-width: 120px;
+    width: 180px;
+    max-width: 220px;
+    white-space: normal;
+  }
+
   .g-cat-info {
+    max-width: 220px;
+    margin: 0 auto;
     font-size: 11px;
     line-height: 1.45;
-    white-space: nowrap;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   .g-cat-info .g-cat-main {
@@ -7376,7 +7387,6 @@ ob_start();
                 // alebo kombináciu polí brand/model/year + design_code
                 // Platí pre všetky departmenty/typy položiek, nielen Graphics (G).
                 $gCategoryRaw = '';
-                $gCategoryMain = '';
                 $gCategoryBrand = '';
                 $gCategoryModelYear = '';
                 $gCategoryCode = '';
@@ -7453,33 +7463,10 @@ ob_start();
                     }
                   }
 
-                  // Rozdeliť podľa "|"
-                  if ($gCategoryRaw !== '' && strpos($gCategoryRaw, '|') !== false) {
-                    $catParts = array_map('trim', explode('|', $gCategoryRaw));
-                    // Posledný segment = kód modelu
-                    $lastPart = array_pop($catParts);
-                    // Ak posledný segment vyzerá ako kód (max 10 znakov, alfanum, bez medzier)
-                    if ($lastPart !== '' && preg_match('/^[A-Z0-9]{2,10}$/i', $lastPart)) {
-                      $gCategoryCode = strtoupper($lastPart);
-                    } else {
-                      // Nie je kód — vráť späť a zobraz ako súčasť hlavných častí
-                      array_push($catParts, $lastPart);
-                      $gCategoryCode = '';
-                    }
-
-                    $catParts = array_values(array_filter($catParts, function ($p) {
-                      return $p !== '';
-                    }));
-                    // 1. riadok = brand (prvá časť), 2. riadok = zvyšok (model + roky...)
-                    $gCategoryBrand = $catParts[0] ?? '';
-                    $gCategoryModelYear = implode('  ', array_slice($catParts, 1));
-                    $gCategoryMain = implode('  ', $catParts);
-                  } elseif ($gCategoryRaw !== '') {
-                    // Jednoduchý string bez separátora — necháme na jednom riadku
-                    $gCategoryBrand = $gCategoryRaw;
-                    $gCategoryModelYear = '';
-                    $gCategoryMain = $gCategoryRaw;
-                  }
+                  $gCategoryDisplay = ordersCategoryDisplay($gCategoryRaw);
+                  $gCategoryBrand = $gCategoryDisplay['brand'];
+                  $gCategoryModelYear = $gCategoryDisplay['model_year'];
+                  $gCategoryCode = $gCategoryDisplay['code'];
                 }
                 ?>
 
@@ -7487,7 +7474,7 @@ ob_start();
                 // ── Category Info stĺpec (Shoptet) ─────────────
                 // Pre všetky typy položiek: zobraz dáta ak existujú, inak prázdnu bunku.
                 ?>
-                <td class="text-center g-cat-td" style="min-width:120px;max-width:50px; white-space:nowrap;">
+                <td class="text-center g-cat-td">
                   <?php $hasCategoryDisplay = ($gCategoryBrand !== '' || $gCategoryModelYear !== '' || $gCategoryCode !== ''); ?>
                   <form class="order-item-category-info-form mb-0" data-order-id="<?= (int) $orderId ?>" data-item-id="<?= (int) $it['id'] ?>">
                     <input type="hidden" name="order_id" value="<?= (int) $orderId ?>">
@@ -7498,7 +7485,7 @@ ob_start();
                     <input type="hidden" name="category_year_range" value="<?= h($gCategoryEditYear) ?>">
                     <input type="hidden" name="category_modelcode" value="<?= h($gCategoryEditCode) ?>">
                     <?php if ($hasCategoryDisplay): ?>
-                      <div class="g-cat-info">
+                      <div class="g-cat-info" title="<?= h($gCategoryRaw) ?>">
                         <?php if ($gCategoryBrand !== ''): ?>
                           <span class="g-cat-main"><?= h($gCategoryBrand) ?></span>
                         <?php endif; ?>
