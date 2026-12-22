@@ -170,7 +170,7 @@ function omega_export_product(string $type, string $customLabel = '', string $ti
         'GS' => ['8 Stickers made of vinyl film for the motorcycle, total size 0,63 m2 /EU HS code:3919.90 /US HTS code 3919.90.5060 /Made in Slovakia', '601', '003'],
         'S' => ['3 Motorcycle seat protection /synthetic leather/ - total size 0,32 m2 /EU HS code 8714.10 /U.S. HTS code 8714.10.0050 / Made in Slovakia', '601', '001'],
         'L' => ['3- Motorcycle seat protection /synthetic leather/ - total size 0,32 m2 /EU HS code 8714.10 /U.S. HTS code 8714.10.0050 / Made in Slovakia', '601', '001'],
-        'M' => ['Carpet - motorcycle mat 100% Nylon - Velours / HS code: 57050030 / HTS code 5705.00.9090 / Country of origin: Slovakia', '601', '000'],
+        'M' => ['Carpet - motorcycle mat 100% Nylon - Velours / HS code: 57050030 / HTS code 5705.00.9090 / Country of origin: Slovakia', '601', '008'],
     ];
     if (isset($products[$prefix])) {
         return ['description' => $products[$prefix][0], 'synthetic' => $products[$prefix][1], 'analytic' => $products[$prefix][2]];
