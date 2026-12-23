@@ -889,7 +889,7 @@ $(document)
     return 0;
   }
 
-  function refreshOrderDetail(orderId) {
+  function refreshOrderDetail(orderId, onLoaded) {
     orderId = parseInt(orderId, 10) || 0;
 
     if (!orderId) {
@@ -912,6 +912,7 @@ $(document)
         const $ordersDetail = $("#detail-" + orderId);
         if ($ordersDetail.length) {
           $ordersDetail.html(res.html).show();
+          if (typeof onLoaded === "function") onLoaded($ordersDetail);
           return;
         }
 
@@ -924,6 +925,7 @@ $(document)
           $profileDetailRow.show();
           // Hľadáme bunku priamo v aktuálnom DOM — nie zo starej premennej
           $profileDetailRow.find("td").first().html(res.html);
+          if (typeof onLoaded === "function") onLoaded($profileDetailRow);
           return;
         }
 
@@ -1711,6 +1713,10 @@ $(document)
 
       const itemId = parseInt($select.data("item-id"), 10) || 0;
       const status = $select.val();
+      const previousStatus = $select.find("option").filter(function () {
+        return this.defaultSelected;
+      }).val() || "";
+      const itemType = String($select.closest("tr").attr("data-item-type") || "").trim().toUpperCase();
       const orderId = findOpenOrderIdFromElement($select);
 
       if (!itemId) {
@@ -1751,7 +1757,7 @@ $(document)
             return;
           }
 
-          const resolvedOrderId = findOpenOrderIdFromElement($select);
+          const resolvedOrderId = parseInt(resp.order_id, 10) || orderId;
 
           // Ak odpoveď obsahuje traffic_summary, aplikujeme ho priamo — bez extra requestu
           if (resp.traffic_summary && resp.order_id) {
@@ -1794,7 +1800,12 @@ $(document)
             }
           }
 
-          refreshOrderDetail(resolvedOrderId);
+          // Reload saved fields before offering the same transfer action as the row button.
+          refreshOrderDetail(resolvedOrderId, function ($detail) {
+            if (itemType !== "G" || status !== "RTP_READY" || previousStatus === "RTP_READY") return;
+            const button = $detail.find('.btn-transfer-graphics[data-item-id="' + itemId + '"]').get(0);
+            if (button && !button.disabled) showGraphicsTransferPrompt(button);
+          });
         },
         error: function (xhr) {
           console.log(xhr.responseText);
@@ -3287,8 +3298,8 @@ $(document)
   });
 
 // Send only saved database values; this action does not change the production status.
-$(document).off('click.graphicsTransfer','.btn-transfer-graphics').on('click.graphicsTransfer','.btn-transfer-graphics',function(){
-  const button=this,$button=$(button),$state=$button.siblings('.graphics-transfer-state');
+function transferOrderGraphics(button, confirmed = false) {
+  const $button=$(button),$state=$button.siblings('.graphics-transfer-state');
   if(button.disabled)return;
   // Prevent sending a snapshot while visible product fields still have unsaved edits.
   const row=$button.closest('tr'),rows=row.add(row.nextUntil('tr.item-repeat-header-row'));
@@ -3299,7 +3310,7 @@ $(document).off('click.graphicsTransfer','.btn-transfer-graphics').on('click.gra
     return input.value!==input.defaultValue;
   });
   if(changed){showOrderActionToast('warning','Save your item changes and reopen the order detail before transferring.');return;}
-  if(!window.confirm('Create a record in Transfer D-base from this Graphics item?'))return;
+  if(!confirmed&&!window.confirm('Create a record in Transfer D-base from this Graphics item?'))return;
   button.disabled=true;$state.text('Transferring…');
   $.ajax({url:'scripts/orders/transfer_graphics.php',method:'POST',dataType:'json',data:{item_id:button.dataset.itemId,order_id:button.dataset.orderId,csrf:button.dataset.csrf}})
     .done(response=>{
@@ -3309,4 +3320,56 @@ $(document).off('click.graphicsTransfer','.btn-transfer-graphics').on('click.gra
       if(button.dataset.canOpen==='1')$('<a>',{href:'index.php?page=product_transfers&transfer='+Number(response.transfer.id),target:'_blank',rel:'noopener',class:'small d-block',text:'Transfer D-base ↗'}).insertAfter($state);
       showOrderActionToast('success','Graphics transferred to Transfer D-base.');
     }).fail(xhr=>{button.disabled=false;$state.text(xhr.responseJSON?.error||'Transfer failed. Please try again.');});
+}
+
+$(document).off('click.graphicsTransfer','.btn-transfer-graphics').on('click.graphicsTransfer','.btn-transfer-graphics',function(){
+  transferOrderGraphics(this);
 });
+
+function showGraphicsTransferPrompt(button) {
+  if (!button.isConnected || button.disabled) return;
+  if (!document.getElementById('graphicsTransferPromptStyles')) {
+    $('<style>', {id:'graphicsTransferPromptStyles'}).text(
+      '.graphics-transfer-prompt{z-index:2050}' +
+      '.graphics-transfer-prompt .modal-dialog{max-width:440px}' +
+      '.graphics-transfer-prompt .modal-content{background:#b91c1c;color:#fff;border:2px solid #ef4444;border-radius:12px;box-shadow:0 20px 60px rgba(0,0,0,.5)}' +
+      '.graphics-transfer-prompt .modal-body{padding:2rem 1.5rem;text-align:center}' +
+      '.graphics-transfer-prompt .graphics-transfer-exclamation{font-size:7rem;line-height:1;font-weight:800;margin-bottom:1rem}' +
+      '.graphics-transfer-prompt h2{font-size:2rem;font-weight:700;margin:0}' +
+      '.graphics-transfer-prompt .modal-footer{border-top:1px solid rgba(255,255,255,.25);justify-content:center;gap:.5rem;padding:1.25rem}' +
+      '.graphics-transfer-prompt .btn{min-width:120px;font-weight:600}'
+    ).appendTo('head');
+  }
+  const titleId = 'graphicsTransferPromptTitle-' + button.dataset.orderId + '-' + button.dataset.itemId;
+  const $modal = $(
+    '<div class="modal graphics-transfer-prompt" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="' + titleId + '">' +
+      '<div class="modal-dialog modal-dialog-centered" role="document"><div class="modal-content">' +
+        '<div class="modal-body"><div class="graphics-transfer-exclamation" aria-hidden="true">!</div>' +
+          '<h2 id="' + titleId + '">Transfer done for this order ?</h2></div>' +
+        '<div class="modal-footer"><button type="button" class="btn btn-light graphics-transfer-confirm">Transfer</button>' +
+          '<button type="button" class="btn btn-outline-light graphics-transfer-cancel">No</button></div>' +
+      '</div></div></div>'
+  ).appendTo('body');
+  let confirmed = false;
+  $modal.on('click', '.graphics-transfer-confirm', function () {
+    confirmed = true;
+    $(this).prop('disabled', true);
+    $modal.modal('hide');
+  });
+  $modal.on('click', '.graphics-transfer-cancel', function () {
+    $modal.modal('hide');
+  });
+  $modal.one('shown.bs.modal', function () {
+    $modal.find('.graphics-transfer-cancel').trigger('focus');
+  });
+  $modal.one('hidden.bs.modal', function () {
+    $modal.modal('dispose').remove();
+    // The red dialog is the confirmation; the original row button keeps its own confirm.
+    if (confirmed && button.isConnected) transferOrderGraphics(button, true);
+    const focusTarget = button.disabled ? $(button).closest('tr').find('.item-status-select:visible').get(0) : button;
+    if (focusTarget && focusTarget.isConnected) focusTarget.focus();
+  });
+  // Orders loads Bootstrap 4 and 5; Bootstrap 5 ignores the legacy show option.
+  // Explicit show/hide calls work with either registered jQuery modal plugin.
+  $modal.modal({backdrop:'static', keyboard:true, show:false}).modal('show');
+}

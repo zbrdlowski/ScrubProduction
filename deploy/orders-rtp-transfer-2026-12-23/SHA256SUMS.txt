@@ -1,0 +1,2 @@
+cc7d2044e997126b93901cd112ea173f56b6c52ad64a0120445b214337cfb155  upload/scripts/orders/order_detail_actions.js
+f62653cfa1b683a706a80f585204df68b337b79cd9f87ea0926d290241afaacf  README-SK.md

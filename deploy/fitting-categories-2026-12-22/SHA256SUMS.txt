@@ -1,0 +1,3 @@
+37f0151f701dbcc4a9bdb0fa650f4d68965da5761c3a23f7d6ed8822b006fbe3  README-SK.md
+3711def0ccef8fc0b6baa3db0b0efca985c61f12d4b8ed5397f41cf6ac75252e  db/orders/fitting_categories.sql
+31bd349a48a9857b5082cf7dcba3d674aa745054fdcc9a9703e635693b84010c  upload/includes/vykaz_prace.php

@@ -3,6 +3,7 @@ declare(strict_types=1);
 /** @var mysqli $conn */
 require_once __DIR__ . '/conn.php';
 require_once __DIR__ . '/auth.php';
+require_once __DIR__ . '/get_order_detail_product_spec_selects.php';
 require_once dirname(__DIR__) . '/scripts/orders/department_config.php';
 
 if (!isset($conn) || !$conn instanceof mysqli) {
@@ -42,6 +43,9 @@ if ($jobReportIsProfileSelf) {
 }
 
 // ── Konfigurácia oddelení pre výkaz ─────────────────────────────────────
+// Reuse builder labels, including fitting types without a configured work rate.
+$fittingLevelLabels = array_column(productSpecOptions($conn, 'fitting', [])['items'], 'label', 'value');
+
 // item_type_code hodnoty v order_items: G = Graphics, F = Fitting, P = Plastics, S = Seat Cover
 $reportItemTypes = ['G' => 'Graphics', 'S' => 'Seat Covers', 'F' => 'Fitting'];
 
@@ -63,11 +67,11 @@ $subcontractorRateCards = [
     'sd'  => ['label' => 'SD',  'unit_price' => 5.00],
   ],
   'F' => [
-    'jm-1'   => ['label' => 'JM-1',   'unit_price' => 16.50],
-    'jm-2'   => ['label' => 'JM-2',   'unit_price' => 4.00],
-    'jm-3-a' => ['label' => 'JM-3-A', 'unit_price' => 2.00],
-    'jm-3-b' => ['label' => 'JM-3-B', 'unit_price' => 4.00],
-    'jm-3-c' => ['label' => 'JM-3-C', 'unit_price' => 6.00],
+    'jm-1'   => ['label' => 'Category 1',   'unit_price' => 16.50],
+    'jm-2'   => ['label' => 'Category 2',   'unit_price' => 4.00],
+    'jm-3-a' => ['label' => 'Category 3-A', 'unit_price' => 2.00],
+    'jm-3-b' => ['label' => 'Category 3-B', 'unit_price' => 4.00],
+    'jm-3-c' => ['label' => 'Category 3-C', 'unit_price' => 6.00],
   ],
 ];
 
@@ -546,6 +550,9 @@ foreach ($rows as $r) {
   $unitPrice = $rate !== null ? ((float) $rate['unit_price'] + $extraUnitPrice) : null;
   $lineTotal = $unitPrice !== null ? $unitPrice * $quantity : null;
   $workLevelLabel = $rate['label'] ?? ($workLevelKey !== '' ? strtoupper($workLevelKey) : '—');
+  if ($itemDept === 'F' && isset($fittingLevelLabels[$workLevelKey])) {
+    $workLevelLabel = $fittingLevelLabels[$workLevelKey];
+  }
   if ($extraCharges) {
     $extraLabels = array_map(static function (array $extra): string {
       return $extra['label'] . ' +' . number_format((float) $extra['unit_price'], 2, '.', '') . ' €';
