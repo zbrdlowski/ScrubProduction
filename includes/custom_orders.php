@@ -850,7 +850,7 @@ function customOrderHelpMap(string $lang = 'sk'): array
     'order_photos' => 'Fotky priradene k objednavke. Mozes ich vlozit kliknutim alebo pretiahnutim; po exporte zostanu dostupne aj v production objednavke.',
     'followups_block' => 'Naplanovanie dalsieho kontaktu a historia komunikacie so zakaznikom.',
     'products_block' => 'Pridavanie a uprava produktov, ich cien, kompatibility, specifikacii a workflow statusov.',
-    'item_assigned' => 'Priradenie sa v Custom Orders riesi na urovni celej objednavky v hlavicke; item-level Take je vypnuty.',
+    'item_assigned' => 'Celú objednávku prevezmete tlačidlom Take v jej hlavičke.',
     'item_category' => 'Vyber Brand, Model a Year range. Kliknutim mozes kompatibilitu kedykolvek opravit.',
     'item_link' => 'Odkaz na produkt alebo externy podklad, ak je pre tento item dostupny.',
     'item_detail' => 'Rozsireny detail itemu a vsetky ulozene hodnoty.',
@@ -978,7 +978,7 @@ function customOrderHelpMap(string $lang = 'sk'): array
     'order_photos' => 'Order photos. Click or drag files here; after export they remain available in the production order.',
     'followups_block' => 'Schedule the next contact and review the customer communication history.',
     'products_block' => 'Add and edit products, pricing, compatibility, specifications, and workflow statuses.',
-    'item_assigned' => 'Assignment in Custom Orders is handled on the whole order in the header; item-level Take is disabled.',
+    'item_assigned' => 'Use Take in the order header to take the whole order.',
     'item_category' => 'Select Brand, Model, and Year range. Click again whenever compatibility needs correction.',
     'item_link' => 'Product or external reference link when available for this item.',
     'item_detail' => 'Expanded item detail and all stored values.',
@@ -3536,6 +3536,10 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
     height: 100%;
   }
 
+  .custom-builder-order-table [data-graphics-subcategories][hidden] {
+    display: none !important;
+  }
+
   .custom-builder-order-table .g-options-bar .product-spec-label select,
   .custom-builder-order-table .g-options-bar .product-spec-label input,
   .custom-builder-order-table .g-options-bar .product-spec-label textarea {
@@ -4059,24 +4063,6 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
     background: rgba(255, 255, 255, .08);
   }
 
-  .custom-item-take-btn {
-    white-space: nowrap;
-    text-transform: uppercase;
-    font-weight: 800;
-    letter-spacing: .02em;
-    border-color: #f0ad00 !important;
-    background: #f0ad00 !important;
-    color: #1f252b !important;
-    border-radius: 7px;
-    padding: .26rem .52rem;
-  }
-
-  .custom-item-take-btn:hover,
-  .custom-item-take-btn:focus {
-    border-color: #ffc247 !important;
-    background: #ffc247 !important;
-    color: #111820 !important;
-  }
 </style>
 
 <div class="container-fluid">
@@ -4756,7 +4742,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                       </td>
                       <td class="text-center">
                         <span class="custom-order-assigned-cell" data-custom-assigned-cell="<?= (int) $row['id'] ?>">
-                          <?= customOrdersRenderOrderAssignmentHtml($row, (int) $row['id'], $customOrdersCanContribute, $customOrdersCurrentUserId) ?>
+                          <?= customOrdersRenderOrderAssignmentHtml($row, (int) $row['id'], false, $customOrdersCurrentUserId) ?>
                         </span>
                       </td>
                       <td class="text-center">
@@ -5469,6 +5455,16 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
 
             <div class="custom-field-cluster-title">Existing Items And Upsells<?= customOrderHelp('products_block') ?></div>
             <div class="custom-existing-items">
+              <?php
+              $inlineGraphicsDefinitions = [];
+              foreach (array_merge([''], array_keys($graphicsSubcategoryLabels)) as $subcategory) {
+                foreach (customOrdersFilterSpecDefinitionsForBuilder($productSpecDefinitions['G'], 'G', $subcategory) as $definition) {
+                  $specKey = $definition['spec_key'];
+                  $inlineGraphicsDefinitions[$specKey] ??= $definition;
+                  $inlineGraphicsDefinitions[$specKey]['inline_subcategories'][] = $subcategory;
+                }
+              }
+              ?>
               <?php foreach ($selectedOrder['items'] as $item): ?>
                 <?php
                 $itemOptions = json_decode((string) ($item['options_json'] ?? ''), true) ?: [];
@@ -5482,7 +5478,10 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                     (string) ($item['sku'] ?? '')
                   )
                   : '';
-                $itemDefinitions = customOrdersFilterSpecDefinitionsForBuilder(
+                $graphicsItemEditable = $customGraphicsCanEdit && $itemTypeCode === 'G';
+                $itemGraphicsSubcategoryEditable = $itemTypeCode === 'G' && !$customOfficialNumberLocked
+                  && ($customOrdersCanManage || $graphicsItemEditable);
+                $itemDefinitions = $itemGraphicsSubcategoryEditable ? $inlineGraphicsDefinitions : customOrdersFilterSpecDefinitionsForBuilder(
                   $productSpecDefinitions[$itemDepartment] ?? [],
                   $itemDepartment,
                   $itemSubcategory
@@ -5498,7 +5497,6 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                 $itemModalId = 'custom-item-modal-' . (int) $item['id'];
                 $itemEditFormId = 'custom-item-inline-edit-' . (int) $item['id'];
                 $itemDeleteFormId = 'custom-item-inline-delete-' . (int) $item['id'];
-                $graphicsItemEditable = $customGraphicsCanEdit && $itemTypeCode === 'G';
                 $itemAssignment = is_array($item['assignment'] ?? null) ? $item['assignment'] : null;
                 $itemAssignmentEmployeeId = (int) ($itemAssignment['employee_id'] ?? 0);
                 $itemAssignmentName = trim((string) ($itemAssignment['employee_name'] ?? ''));
@@ -5516,7 +5514,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                   <input type="hidden" name="custom_item_id" value="<?= (int) $item['id'] ?>">
                   <input type="hidden" name="item_type_code" value="<?= h($itemTypeCode) ?>">
                   <input type="hidden" name="inline_edit" value="1">
-                  <?php if ($itemDepartment === 'G'): ?><input type="hidden" name="graphics_subcategory" value="<?= h($itemSubcategory) ?>"><?php endif; ?>
+                  <?php if ($itemDepartment === 'G' && !$itemGraphicsSubcategoryEditable): ?><input type="hidden" name="graphics_subcategory" value="<?= h($itemSubcategory) ?>"><?php endif; ?>
                 <div class="custom-builder-order-shell">
                   <div class="table-responsive">
                     <table class="table table-sm table-bordered mb-0 custom-builder-order-table">
@@ -5545,13 +5543,13 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                                   <span class="custom-order-item-assignee-fallback" title="<?= h($itemAssignmentName ?: 'Assigned') ?>"><?= h($itemAssignmentInitials !== '' ? $itemAssignmentInitials : '?') ?></span>
                                 <?php endif; ?>
                               <?php else: ?>
-                                <button type="button" class="btn btn-xs btn-outline-secondary custom-item-take-btn" title="Take is handled on the whole custom order" disabled>Take</button>
+                                <span class="text-muted">—</span>
                               <?php endif; ?>
                             </span>
                           </td>
                           <td class="text-center" style="width:46px;">
                             <span class="custom-builder-type-badge"><?= h($itemTypeCode) ?></span>
-                            <?php if ($itemDescriptionJob): ?><div class="small mt-1"><?= h($graphicsSubcategoryLabels[$itemSubcategory]) ?></div><?php endif; ?>
+                            <?php if ($itemDescriptionJob && !$itemGraphicsSubcategoryEditable): ?><div class="small mt-1"><?= h($graphicsSubcategoryLabels[$itemSubcategory]) ?></div><?php endif; ?>
                           </td>
                           <td style="min-width:280px;">
                             <input type="text" name="title" class="form-control form-control-sm mb-1" value="<?= h($item['title']) ?>" placeholder="Product name" required <?= $customExportDisabled ?>>
@@ -5559,23 +5557,33 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                               <input name="sku" class="form-control form-control-sm" value="<?= h($item['sku'] ?: 'MANUAL') ?>" placeholder="SKU" <?= $customExportDisabled ?>>
                               <input name="custom_label" class="form-control form-control-sm" value="<?= h($item['custom_label']) ?>" placeholder="Custom label" <?= $customExportDisabled ?>>
                             </div>
-                            <?php if ($graphicsItemEditable && !$customOrdersCanManage): ?>
-                              <a class="btn btn-xs btn-outline-info mt-1" href="<?= h(customOrderBuildUrl((int) $selectedOrder['id'], ['edit_item_id' => (int) $item['id'], 'detail' => '1'])) ?>#custom-order-builder-panel">Edit graphics specifications</a>
+                            <?php if ($itemGraphicsSubcategoryEditable): ?>
+                              <label class="d-flex flex-wrap align-items-center mt-1 mb-0">
+                                <span class="small mr-2">Graphics subcategory</span>
+                                <select name="graphics_subcategory" class="form-control form-control-sm w-auto custom-graphics-subcategory-select" data-inline-graphics-subcategory>
+                                  <option value="">Graphics Kit</option>
+                                  <?php foreach ($graphicsSubcategoryLabels as $subcatCode => $subcatLabel): ?>
+                                    <option value="<?= h($subcatCode) ?>" <?= $itemSubcategory === $subcatCode ? 'selected' : '' ?>><?= h($subcatLabel) ?></option>
+                                  <?php endforeach; ?>
+                                </select>
+                              </label>
                             <?php endif; ?>
                           </td>
                           <td style="width:72px;"><input type="number" min="1" name="qty" class="form-control form-control-sm" value="<?= (int) $item['qty'] ?>" <?= $customExportDisabled ?>></td>
                           <td style="width:92px;"><input type="number" step="0.01" name="unit_price" class="form-control form-control-sm" value="<?= number_format((float) $item['unit_price'], 2, '.', '') ?>" <?= $customExportDisabled ?>></td>
                           <td style="min-width:220px;">
-                            <?php if (!$itemDescriptionJob): ?>
-                            <input type="hidden" name="category_info" value="<?= h($itemCategoryInfo) ?>">
-                            <input type="hidden" name="category_brand" value="<?= h($itemCategoryFields['category_brand'] ?? '') ?>">
-                            <input type="hidden" name="category_model" value="<?= h($itemCategoryFields['category_model'] ?? '') ?>">
-                            <input type="hidden" name="category_year_range" value="<?= h($itemCategoryFields['category_year_range'] ?? '') ?>">
-                            <input type="hidden" name="category_modelcode" value="<?= h($itemCategoryFields['category_modelcode'] ?? '') ?>">
-                            <button type="button" class="btn btn-sm btn-outline-info custom-category-info-trigger<?= $itemCategoryInfo === '' ? ' is-empty' : '' ?>" title="Select or change Brand, Model, Year range and Model Code" <?= $customExportDisabled ?>>
-                              <span class="custom-category-info-text"><?= h($itemCategoryInfo !== '' ? $itemCategoryInfo : 'Select Brand / Model / Year / Model Code') ?></span>
-                              <i class="fas fa-chevron-right" aria-hidden="true"></i>
-                            </button>
+                            <?php if (!$itemDescriptionJob || $itemGraphicsSubcategoryEditable): ?>
+                              <div data-bike-category-picker <?= $itemDescriptionJob ? 'hidden' : '' ?>>
+                                <input type="hidden" name="category_info" value="<?= h($itemCategoryInfo) ?>">
+                                <input type="hidden" name="category_brand" value="<?= h($itemCategoryFields['category_brand'] ?? '') ?>">
+                                <input type="hidden" name="category_model" value="<?= h($itemCategoryFields['category_model'] ?? '') ?>">
+                                <input type="hidden" name="category_year_range" value="<?= h($itemCategoryFields['category_year_range'] ?? '') ?>">
+                                <input type="hidden" name="category_modelcode" value="<?= h($itemCategoryFields['category_modelcode'] ?? '') ?>">
+                                <button type="button" class="btn btn-sm btn-outline-info custom-category-info-trigger<?= $itemCategoryInfo === '' ? ' is-empty' : '' ?>" title="Select or change Brand, Model, Year range and Model Code" <?= $customExportDisabled ?>>
+                                  <span class="custom-category-info-text"><?= h($itemCategoryInfo !== '' ? $itemCategoryInfo : 'Select Brand / Model / Year / Model Code') ?></span>
+                                  <i class="fas fa-chevron-right" aria-hidden="true"></i>
+                                </button>
+                              </div>
                             <?php endif; ?>
                             <div class="custom-existing-item-upsell-edit">
                               <div class="form-check mb-0"><input class="form-check-input" type="checkbox" name="is_upsell" id="inline-upsell-<?= (int) $item['id'] ?>" value="1" <?= (int) $item['is_upsell'] === 1 ? 'checked' : '' ?> <?= $customExportDisabled ?>><label class="form-check-label" for="inline-upsell-<?= (int) $item['id'] ?>">Upsell<?= customOrderHelp('item_is_upsell') ?></label></div>
@@ -5609,13 +5617,20 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                         <?php if ($itemDefinitions): ?>
                           <tr class="g-item-options-row item-type-<?= h($itemTypeCode) ?>">
                             <td colspan="99"><div class="g-options-bar">
-                              <?php foreach ($itemDefinitions as $itemDefinition): ?><label class="product-spec-label"><span class="product-spec-label-title"><?= h($itemDefinition['label']) ?></span><?= customOrderRenderSpecFieldInput($conn, $itemDefinition, $itemOptions, $selectedOrder) ?></label><?php endforeach; ?>
+                              <?php foreach ($itemDefinitions as $itemDefinition): ?>
+                                <?php $subcategories = $itemDefinition['inline_subcategories'] ?? null; ?>
+                                <label class="product-spec-label" <?php if ($subcategories !== null): ?>data-graphics-subcategories="<?= h(implode('|', $subcategories)) ?>" <?= in_array($itemSubcategory, $subcategories, true) ? '' : 'hidden' ?><?php endif; ?>>
+                                  <span class="product-spec-label-title"><?= h($itemDefinition['label']) ?></span>
+                                  <?= customOrderRenderSpecFieldInput($conn, $itemDefinition, $itemOptions, $selectedOrder) ?>
+                                </label>
+                              <?php endforeach; ?>
                             </div></td>
                           </tr>
                         <?php endif; ?>
 
-                        <?php if ($itemDescriptionJob): ?>
-                          <tr class="g-item-options-row item-type-<?= h($itemTypeCode) ?>">
+                        <?php if ($itemDescriptionJob || $itemGraphicsSubcategoryEditable): ?>
+                          <tr class="g-item-options-row item-type-<?= h($itemTypeCode) ?>"
+                              data-graphics-subcategories="<?= h(implode('|', array_keys(GRAPHICS_DESCRIPTION_SUBCATEGORIES))) ?>" <?= $itemDescriptionJob ? '' : 'hidden' ?>>
                             <td colspan="99"><?= renderProductSpecProductionDescription((string) ($itemOptions[PRODUCT_SPEC_PRODUCTION_DESCRIPTION_KEY] ?? ''), $customOfficialNumberLocked) ?></td>
                           </tr>
                         <?php endif; ?>
@@ -6392,14 +6407,13 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
         if (!form.hasAttribute('data-custom-export-locked-form') && (
           form.hasAttribute('data-custom-assigned-graphics-form') || form.hasAttribute('data-custom-graphics-complexity-form')
         )) return;
-        if (action.endsWith('/save_note.php') || action.endsWith('/edit_note.php') || action.endsWith('/delete_note.php') || action.endsWith('/take_item.php')) return;
+        if (action.endsWith('/save_note.php') || action.endsWith('/edit_note.php') || action.endsWith('/delete_note.php')) return;
         if (customOrdersCanDeleteItems && action.endsWith('/delete_item.php')) return;
 
         form.classList.add('custom-orders-readonly-form');
         form.querySelectorAll('input, select, textarea, button').forEach(function (control) {
           if (action.endsWith('/save_order.php') && String(control.getAttribute('name') || '') === 'custom_order_id') return;
           if (control.classList.contains('btn-copy-inline')) return;
-          if (control.classList.contains('custom-item-take-btn')) return;
           var modalTarget = String(control.getAttribute('data-target') || '');
           if (control.matches('[data-toggle="modal"]') && modalTarget.indexOf('#custom-item-modal-') === 0) return;
           control.disabled = true;
@@ -6974,6 +6988,14 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
         if (visible && department === 'G') {
           visible = String(group.getAttribute('data-subcategory') || '').toUpperCase() === subcategory;
         }
+        group.hidden = !visible;
+        group.querySelectorAll('input, select, textarea').forEach(function (control) {
+          control.disabled = !visible || formLocked || control.hasAttribute('data-custom-export-locked');
+        });
+      });
+
+      form.querySelectorAll('[data-graphics-subcategories]').forEach(function (group) {
+        var visible = group.dataset.graphicsSubcategories.split('|').indexOf(subcategory) !== -1;
         group.hidden = !visible;
         group.querySelectorAll('input, select, textarea').forEach(function (control) {
           control.disabled = !visible || formLocked || control.hasAttribute('data-custom-export-locked');
@@ -8000,6 +8022,12 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
       root.querySelectorAll('form.custom-inline-item-edit-form').forEach(function (form) {
         if (form.dataset.inlineSaveBound === '1') return;
         form.dataset.inlineSaveBound = '1';
+        var inlineSubcategory = form.querySelector('[data-inline-graphics-subcategory]');
+        if (inlineSubcategory) {
+          var itemType = form.querySelector('input[name="item_type_code"]');
+          syncCustomItemSpecGroups(itemType);
+          inlineSubcategory.addEventListener('change', function () { syncCustomItemSpecGroups(itemType); });
+        }
         form.addEventListener('submit', function (event) {
           event.preventDefault();
           if (!confirmCustomOrderMissingCategoryInfo(form)) return;
@@ -8110,51 +8138,6 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
             return;
           }
           rememberCustomOrdersScroll(form);
-        });
-      });
-
-      root.querySelectorAll('.custom-item-take-btn').forEach(function (button) {
-        if (button.dataset.takeItemBound === '1') return;
-        button.dataset.takeItemBound = '1';
-        button.addEventListener('click', function (event) {
-          event.preventDefault();
-          var originalText = button.textContent || 'Take';
-          button.disabled = true;
-          button.textContent = 'Taking…';
-          var formData = new FormData();
-          formData.append('custom_order_id', button.getAttribute('data-custom-order-id') || '0');
-          formData.append('custom_item_id', button.getAttribute('data-custom-item-id') || '0');
-          fetch(button.getAttribute('data-action') || 'scripts/custom_orders/take_item.php', {
-            method: 'POST',
-            headers: { 'X-Requested-With': 'XMLHttpRequest' },
-            body: formData
-          })
-            .then(function (response) {
-              return response.text().then(function (rawBody) {
-                var payload;
-                try {
-                  payload = JSON.parse(rawBody);
-                } catch (parseError) {
-                  throw new Error(String(rawBody || 'Invalid server response').trim().substring(0, 400));
-                }
-                if (!response.ok || !payload.ok) throw new Error(payload.message || 'Item could not be taken.');
-                return payload;
-              });
-            })
-            .then(function () {
-              var orderId = parseInt(button.getAttribute('data-custom-order-id') || '0', 10);
-              var detailWrap = button.closest('.custom-order-detail-wrap');
-              if (detailWrap && orderId > 0) {
-                detailWrap.style.minHeight = detailWrap.offsetHeight + 'px';
-                detailWrap.dataset.loaded = '0';
-                openCustomOrderDetail(orderId);
-              }
-            })
-            .catch(function (error) {
-              button.disabled = false;
-              button.textContent = originalText;
-              alert(error && error.message ? error.message : String(error));
-            });
         });
       });
 
@@ -8382,7 +8365,9 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
         })
         .then(function (payload) {
           document.querySelectorAll('[data-custom-assigned-cell="' + orderId + '"]').forEach(function (cell) {
-            cell.innerHTML = payload.assignment_html || '';
+            cell.innerHTML = cell.classList.contains('custom-order-assigned-cell')
+              ? (payload.assignment_list_html || '')
+              : (payload.assignment_html || '');
           });
           refreshCustomOrderAssignmentAccess(orderId);
         })

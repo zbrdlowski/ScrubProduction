@@ -93,4 +93,5 @@ customOrdersLog(
 
 $finish(true, 'Assignment removed.', [
   'assignment_html' => customOrdersRenderOrderAssignmentHtml([], $orderId, true, $userId),
+  'assignment_list_html' => customOrdersRenderOrderAssignmentHtml([], $orderId, false, $userId),
 ]);
