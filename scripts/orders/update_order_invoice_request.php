@@ -6,6 +6,7 @@ header('Content-Type: application/json; charset=utf-8');
 require_once dirname(__DIR__, 2) . '/includes/conn.php';
 require_once dirname(__DIR__, 2) . '/includes/auth.php';
 require_once dirname(__DIR__, 2) . '/includes/orders_workflow_helpers.php';
+require_once dirname(__DIR__, 2) . '/includes/orders_product_scrub_note.php';
 require_once __DIR__ . '/activity_helper.php';
 
 function out(array $payload): void
@@ -114,12 +115,13 @@ if ($sourceMetaJson === false) {
   out(['ok' => false, 'error' => 'Could not encode order metadata.']);
 }
 
-$stmt = $conn->prepare("UPDATE orders SET source_meta = ? WHERE id = ? LIMIT 1");
+$sourceMetaUpdateSql = ordersSourceMetaPreservingProductScrubNoteSql();
+$stmt = $conn->prepare("UPDATE orders SET source_meta = $sourceMetaUpdateSql WHERE id = ? LIMIT 1");
 if (!$stmt) {
   out(['ok' => false, 'error' => $conn->error]);
 }
 
-$stmt->bind_param('si', $sourceMetaJson, $orderId);
+$stmt->bind_param('ssi', $sourceMetaJson, $sourceMetaJson, $orderId);
 $stmt->execute();
 $stmt->close();
 

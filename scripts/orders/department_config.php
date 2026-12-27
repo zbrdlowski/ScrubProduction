@@ -85,6 +85,12 @@ const GRAPHICS_SUBCAT_PREFIX_MAP = [
   // ---------------------------------------------------------------------------
 ];
 
+// Selectable graphics jobs that do not need a bike model or kit specifications.
+const GRAPHICS_DESCRIPTION_SUBCATEGORIES = [
+  'UNIVERSAL' => 'Universal',
+  'PARTS_JOB' => 'Parts job',
+];
+
 // Ľudsky čitateľné labely pre subcategory kódy (pre UI)
 const GRAPHICS_SUBCAT_LABELS = [
   'MID_FORKS'   => 'Mid Forks',
@@ -102,7 +108,7 @@ const GRAPHICS_SUBCAT_LABELS = [
   // pri importe (options_json._auto_generated === 'SEAT_PATCH_AUTO_GRAPHICS').
   // Priradenie k tejto subcategory sa preto deje manuálne v get_order_detail.php.
   'SEAT_PATCH'  => 'Seat Patch',
-];
+] + GRAPHICS_DESCRIPTION_SUBCATEGORIES;
 
 // ---------------------------------------------------------------------------
 // 3.  UPSELL / AUTO-GENERATED ITEMS

@@ -3,11 +3,17 @@ declare(strict_types=1);
 /** @var mysqli $conn */
 require_once __DIR__ . '/conn.php';
 require_once __DIR__ . '/auth.php';
+require_once __DIR__ . '/profile_i18n.php';
 require_once __DIR__ . '/get_order_detail_product_spec_selects.php';
 require_once dirname(__DIR__) . '/scripts/orders/department_config.php';
 
+$jobReportContext = isset($jobReportContext) ? (string) $jobReportContext : 'full';
+$jobReportIsProfileSelf = $jobReportContext === 'profile_self';
+$jobReportLanguage = $jobReportIsProfileSelf ? ($profileLanguage ?? 'SVK') : 'ENG';
+$jobReportText = profileTranslator($jobReportLanguage);
+
 if (!isset($conn) || !$conn instanceof mysqli) {
-  echo '<div class="alert alert-danger">Database connection error.</div>';
+  echo '<div class="alert alert-danger">' . $jobReportText('Database connection error.') . '</div>';
   return;
 }
 
@@ -17,8 +23,6 @@ if (!isset($conn) || !$conn instanceof mysqli) {
 $permission = (int) ($_SESSION['permission'] ?? 0);
 $dpt = (int) ($_SESSION['dpt'] ?? 0);
 $isSuperadmin = $permission === 900;
-$jobReportContext = isset($jobReportContext) ? (string) $jobReportContext : 'full';
-$jobReportIsProfileSelf = $jobReportContext === 'profile_self';
 $jobReportSelfWorkerId = (int) ($_SESSION['user_id'] ?? 0);
 $jobReportSelfWorkerName = '';
 $hasProfileSelfAccess = $jobReportSelfWorkerId > 0
@@ -34,7 +38,7 @@ $hasDeptAccess = isset($allowedDepartments[$dpt]) && $permission >= $allowedDepa
 
 if ($jobReportIsProfileSelf) {
   if (!$hasProfileSelfAccess) {
-    echo '<div class="alert alert-danger">No permission for this report.</div>';
+    echo '<div class="alert alert-danger">' . $jobReportText('No permission for this report.') . '</div>';
     return;
   }
 } elseif (!$isSuperadmin && !$hasDeptAccess) {
@@ -94,6 +98,7 @@ $reportColumns = [
   'line_total' => 'Total Price',
   'workers' => 'Worker(s)',
 ];
+$reportColumns = array_map($jobReportText, $reportColumns);
 
 // Mapovanie item_type_code -> prefix rolí v order_assignments (PRIMARY_/COLLAB_ + tento kód)
 // Používa sa na nájdenie dátumu "prevzatia" objednávky pre dané oddelenie.
@@ -180,7 +185,7 @@ if ($jobReportIsProfileSelf) {
     $stmt->close();
   }
   if ($jobReportSelfWorkerName === '') {
-    $jobReportSelfWorkerName = 'Employee #' . $jobReportSelfWorkerId;
+    $jobReportSelfWorkerName = sprintf($jobReportText('Employee #%d'), $jobReportSelfWorkerId);
   }
 } else {
   $posPh = implode(',', array_fill(0, count($reportPositionIds), '?'));
@@ -553,9 +558,10 @@ foreach ($rows as $r) {
   if ($itemDept === 'F' && isset($fittingLevelLabels[$workLevelKey])) {
     $workLevelLabel = $fittingLevelLabels[$workLevelKey];
   }
+  $workLevelLabel = $jobReportText($workLevelLabel);
   if ($extraCharges) {
-    $extraLabels = array_map(static function (array $extra): string {
-      return $extra['label'] . ' +' . number_format((float) $extra['unit_price'], 2, '.', '') . ' €';
+    $extraLabels = array_map(static function (array $extra) use ($jobReportText): string {
+      return $jobReportText($extra['label']) . ' +' . number_format((float) $extra['unit_price'], 2, '.', '') . ' €';
     }, $extraCharges);
     $workLevelLabel .= ' + ' . implode(', ', $extraLabels);
   }
@@ -576,7 +582,7 @@ foreach ($rows as $r) {
     'completed_at' => $completedAt,
     'estimated_time' => $estimatedDuration['label'],
     'estimated_time_seconds' => $estimatedDuration['seconds'],
-    'department' => $reportItemTypes[$itemDept] ?? $itemDept,
+    'department' => $jobReportText($reportItemTypes[$itemDept] ?? $itemDept),
     'item_title' => $itemLabel . ($quantity > 1 ? ' (x' . $quantity . ')' : ''),
     'work_level' => $workLevelLabel,
     'unit_price' => $unitPrice !== null ? number_format($unitPrice, 2, '.', '') . ' €' : '—',
@@ -594,7 +600,7 @@ foreach ($rows as $r) {
 <div class="container-fluid">
   <div class="card card-dark">
     <div class="card-header">
-      <h3 class="card-title"><i class="fas fa-file-invoice mr-1"></i> Job Reports</h3>
+      <h3 class="card-title"><i class="fas fa-file-invoice mr-1"></i> <?= $jobReportIsProfileSelf ? $jobReportText('Work Report') : 'Job Reports' ?></h3>
     </div>
 
     <div class="card-body">
@@ -606,11 +612,11 @@ foreach ($rows as $r) {
         <input type="hidden" name="submitted" value="1">
         <div class="form-row align-items-end">
           <div class="col-auto">
-            <label class="mb-1">Date From</label>
+            <label class="mb-1"><?= $jobReportText('Date From') ?></label>
             <div class="input-group input-group-sm date job-report-date-picker" id="dateFromPicker" data-target-input="nearest">
               <input type="text" class="form-control form-control-sm datetimepicker-input" id="dateFromDisplay"
                      value="<?= htmlspecialchars($dtFrom->format('d.m.Y')) ?>" data-target="#dateFromPicker" readonly
-                     aria-label="Date From in day, month, year format">
+                     aria-label="<?= $jobReportText('Date From in day, month, year format') ?>">
               <div class="input-group-append" data-target="#dateFromPicker" data-toggle="datetimepicker">
                 <div class="input-group-text"><i class="far fa-calendar-alt"></i></div>
               </div>
@@ -618,11 +624,11 @@ foreach ($rows as $r) {
             <input type="hidden" name="date_from" id="dateFrom" value="<?= htmlspecialchars($fDateFrom) ?>">
           </div>
           <div class="col-auto">
-            <label class="mb-1">Date To <small class="text-muted">(max <?= (int) $maxRangeDays ?> days range)</small></label>
+            <label class="mb-1"><?= $jobReportText('Date To') ?> <small class="text-muted">(<?= sprintf($jobReportText('max %d days range'), $maxRangeDays) ?>)</small></label>
             <div class="input-group input-group-sm date job-report-date-picker" id="dateToPicker" data-target-input="nearest">
               <input type="text" class="form-control form-control-sm datetimepicker-input" id="dateToDisplay"
                      value="<?= htmlspecialchars($dtTo->format('d.m.Y')) ?>" data-target="#dateToPicker" readonly
-                     aria-label="Date To in day, month, year format">
+                     aria-label="<?= $jobReportText('Date To in day, month, year format') ?>">
               <div class="input-group-append" data-target="#dateToPicker" data-toggle="datetimepicker">
                 <div class="input-group-text"><i class="far fa-calendar-alt"></i></div>
               </div>
@@ -640,7 +646,7 @@ foreach ($rows as $r) {
               </select>
             </div>
             <div class="col-auto">
-              <label class="mb-1">Worker</label>
+              <label class="mb-1"><?= $jobReportText('Worker') ?></label>
               <select class="form-control form-control-sm" name="worker">
                 <option value="0">All</option>
                 <?php foreach ($workerOptions as $w): ?>
@@ -652,7 +658,7 @@ foreach ($rows as $r) {
             </div>
           <?php else: ?>
             <div class="col-auto">
-              <label class="mb-1">Worker</label>
+              <label class="mb-1"><?= $jobReportText('Worker') ?></label>
               <div class="job-report-static-worker">
                 <?= htmlspecialchars($jobReportSelfWorkerName, ENT_QUOTES, 'UTF-8') ?>
               </div>
@@ -661,19 +667,19 @@ foreach ($rows as $r) {
           <div class="col-auto">
             <div class="custom-control custom-checkbox mt-4">
               <input type="checkbox" class="custom-control-input" id="onlyCompleted" name="only_completed" value="1" <?= $fOnlyCompleted ? 'checked' : '' ?>>
-              <label class="custom-control-label" for="onlyCompleted">Only Completed</label>
+              <label class="custom-control-label" for="onlyCompleted"><?= $jobReportText('Only Completed') ?></label>
             </div>
           </div>
           <div class="col-auto">
-            <button type="submit" class="btn btn-primary btn-sm mt-4">Filter</button>
-            <a href="<?= htmlspecialchars($jobReportResetUrl, ENT_QUOTES, 'UTF-8') ?>" class="btn btn-secondary btn-sm mt-4">Reset</a>
+            <button type="submit" class="btn btn-primary btn-sm mt-4"><?= $jobReportText('Filter') ?></button>
+            <a href="<?= htmlspecialchars($jobReportResetUrl, ENT_QUOTES, 'UTF-8') ?>" class="btn btn-secondary btn-sm mt-4"><?= $jobReportText('Reset') ?></a>
           </div>
         </div>
       </form>
 
       <?php if ($rangeWasClamped): ?>
         <div class="alert alert-warning py-2">
-          The selected date range was larger than <?= (int) $maxRangeDays ?> days, so it was automatically limited to
+          <?= sprintf($jobReportText('The selected date range was larger than %d days, so it was automatically limited to'), $maxRangeDays) ?>
           <strong><?= htmlspecialchars($fDateFrom) ?> – <?= htmlspecialchars($fDateTo) ?></strong>.
         </div>
       <?php endif; ?>
@@ -874,8 +880,12 @@ foreach ($rows as $r) {
 
       <?php if (!$hasSubmitted): ?>
         <div class="alert alert-info">
-          Select a date range<?= $jobReportIsProfileSelf ? '' : ' (and optionally a department/worker)' ?> and click <strong>Filter</strong> to generate the report.
-          The order volume is large (~30k/year), so the report is not loaded until you filter.
+          <?php if ($jobReportIsProfileSelf): ?>
+            <?= $jobReportText('Select a date range and click Filter to generate the report.') ?>
+          <?php else: ?>
+            Select a date range (and optionally a department/worker) and click <strong><?= $jobReportText('Filter') ?></strong> to generate the report.
+            The order volume is large (~30k/year), so the report is not loaded until you filter.
+          <?php endif; ?>
         </div>
       <?php else: ?>
 
@@ -896,14 +906,14 @@ foreach ($rows as $r) {
         <tbody>
           <?php if (!$displayRows): ?>
             <tr>
-              <td colspan="<?= count($reportColumns) ?>" class="text-center text-muted">No records for the selected filters.</td>
+              <td colspan="<?= count($reportColumns) ?>" class="text-center text-muted"><?= $jobReportText('No records for the selected filters.') ?></td>
             </tr>
           <?php endif; ?>
           <?php foreach ($displayRows as $dr): ?>
             <?php
             $rowDayTimestamp = !empty($dr['order_date']) ? strtotime((string) $dr['order_date']) : false;
             $rowDayKey = $rowDayTimestamp !== false ? date('Y-m-d', $rowDayTimestamp) : 'unknown';
-            $rowDayLabel = $rowDayTimestamp !== false ? date('d.m.Y', $rowDayTimestamp) : 'Unknown date';
+            $rowDayLabel = $rowDayTimestamp !== false ? date('d.m.Y', $rowDayTimestamp) : $jobReportText('Unknown date');
             ?>
             <tr data-report-day="<?= htmlspecialchars($rowDayKey, ENT_QUOTES, 'UTF-8') ?>"
                 data-report-day-label="<?= htmlspecialchars($rowDayLabel, ENT_QUOTES, 'UTF-8') ?>"
@@ -934,7 +944,7 @@ foreach ($rows as $r) {
                       'page' => 'orders',
                       'q' => $orderNumber,
                     ]);
-                    echo '<a class="job-order-link" href="' . htmlspecialchars($orderUrl, ENT_QUOTES, 'UTF-8') . '" title="Open order in Orders">'
+                    echo '<a class="job-order-link" href="' . htmlspecialchars($orderUrl, ENT_QUOTES, 'UTF-8') . '" title="' . $jobReportText('Open order in Orders') . '">'
                       . htmlspecialchars($orderNumber, ENT_QUOTES, 'UTF-8')
                       . '<i class="fas fa-arrow-right" aria-hidden="true"></i>'
                       . '</a>';
@@ -950,14 +960,15 @@ foreach ($rows as $r) {
           <?php endforeach; ?>
         </tbody>
         <tfoot>
-          <?php foreach (['S' => 'Seat Covers', 'F' => 'Fitting'] as $summaryCode => $summaryLabel): ?>
+          <?php foreach (['S', 'F'] as $summaryCode): ?>
+            <?php $summaryLabel = $jobReportText($reportItemTypes[$summaryCode]); ?>
             <tr class="job-report-summary-row"
                 data-report-summary="<?= htmlspecialchars($summaryCode, ENT_QUOTES, 'UTF-8') ?>"
                 data-summary-label="<?= htmlspecialchars($summaryLabel, ENT_QUOTES, 'UTF-8') ?>">
               <?php foreach (array_keys($reportColumns) as $summaryColKey): ?>
                 <?php if ($summaryColKey === 'item_title'): ?>
                   <th class="text-right job-report-summary-label-cell">
-                    <?= htmlspecialchars($summaryLabel) ?> total
+                    <?= htmlspecialchars(sprintf($jobReportText('%s total'), $summaryLabel)) ?>
                     <span class="font-weight-normal text-muted" data-summary-detail></span>
                   </th>
                 <?php elseif ($summaryColKey === 'line_total'): ?>
@@ -975,6 +986,10 @@ foreach ($rows as $r) {
   </div>
 </div>
 
+<?php if ($jobReportLanguage === 'SVK'): ?>
+<script src="plugins/moment/locale/sk.js"></script>
+<script>moment.locale('en');</script>
+<?php endif; ?>
 <script>
   $(function () {
     // Dátumy sú používateľovi vždy zobrazené ako DD.MM.RRRR. Hidden inputy
@@ -986,6 +1001,10 @@ foreach ($rows as $r) {
 
     $('#dateFromPicker').datetimepicker({
       format: 'DD.MM.YYYY',
+      locale: <?= json_encode($jobReportLanguage === 'SVK' ? 'sk' : 'en') ?>,
+      <?php if ($jobReportLanguage === 'SVK'): ?>
+      tooltips: <?= json_encode(profileReportCalendarTooltips()) ?>,
+      <?php endif; ?>
       useCurrent: false,
       defaultDate: initialFrom,
       maxDate: todayLimit,
@@ -994,6 +1013,10 @@ foreach ($rows as $r) {
     });
     $('#dateToPicker').datetimepicker({
       format: 'DD.MM.YYYY',
+      locale: <?= json_encode($jobReportLanguage === 'SVK' ? 'sk' : 'en') ?>,
+      <?php if ($jobReportLanguage === 'SVK'): ?>
+      tooltips: <?= json_encode(profileReportCalendarTooltips()) ?>,
+      <?php endif; ?>
       useCurrent: false,
       defaultDate: initialTo,
       maxDate: todayLimit,
@@ -1029,7 +1052,7 @@ foreach ($rows as $r) {
 
     clampDateTo();
 
-    <?php if ($hasSubmitted): ?>
+    <?php if ($hasSubmitted && (!$jobReportIsProfileSelf || $displayRows)): ?>
     var jobReportTable = null;
     var jobReportColumnIndexes = <?= json_encode(range(0, count($reportColumns) - 1)) ?>;
 
@@ -1052,7 +1075,7 @@ foreach ($rows as $r) {
         if (dayKey === previousDay) return;
 
         previousDay = dayKey;
-        var dayLabel = String($row.attr('data-report-day-label') || 'Unknown date');
+        var dayLabel = String($row.attr('data-report-day-label') || <?= json_encode($jobReportText('Unknown date')) ?>);
         $('<tr/>', { class: 'job-report-day-separator-row' })
           .append(
             $('<td/>', { colspan: jobReportVisibleColumnCount(dataTableApi) }).append(
@@ -1091,9 +1114,9 @@ foreach ($rows as $r) {
         var totalQuantity = summary.pricedQuantity + summary.unpricedQuantity;
         $footerRow.toggle(totalQuantity > 0);
 
-        var detail = '(' + summary.pricedQuantity + ' priced pcs';
+        var detail = '(' + summary.pricedQuantity + ' ' + <?= json_encode($jobReportText('priced pcs')) ?>;
         if (summary.unpricedQuantity > 0) {
-          detail += ', ' + summary.unpricedQuantity + ' without price';
+          detail += ', ' + summary.unpricedQuantity + ' ' + <?= json_encode($jobReportText('without price')) ?>;
         }
         detail += ')';
 
@@ -1113,7 +1136,7 @@ foreach ($rows as $r) {
 
           $('#vykazTable tfoot [data-report-summary]:visible').each(function () {
             var $row = $(this);
-            var label = String($row.attr('data-summary-label') || 'Summary');
+            var label = String($row.attr('data-summary-label') || <?= json_encode($jobReportText('Summary')) ?>);
             var detail = String($row.find('[data-summary-detail]').text() || '');
             var totalText = String($row.find('[data-summary-total]').text() || '0');
             var numericTotal = parseFloat(totalText.replace(',', '.')) || 0;
@@ -1124,12 +1147,12 @@ foreach ($rows as $r) {
           data.footer = new Array(data.header.length).fill('');
           if (!data.footer.length) return;
 
-          var summaryColumn = data.header.indexOf('Item');
+          var summaryColumn = data.header.indexOf(<?= json_encode($jobReportText('Item')) ?>);
           if (summaryColumn === -1) {
             summaryColumn = data.header.length > 1 ? data.header.length - 2 : 0;
           }
 
-          var totalColumn = data.header.indexOf('Total Price');
+          var totalColumn = data.header.indexOf(<?= json_encode($jobReportText('Total Price')) ?>);
           if (totalColumn === -1) {
             totalColumn = data.header.length - 1;
           }
@@ -1149,6 +1172,9 @@ foreach ($rows as $r) {
     jobReportTable = $('#vykazTable').DataTable({
       // Keep every footer row aligned with the data; scroll the wide report as one table.
       responsive: false,
+      <?php if ($jobReportLanguage === 'SVK'): ?>
+      language: <?= json_encode(profileReportTableLanguage()) ?>,
+      <?php endif; ?>
       info: true,
       searching: true,
       lengthChange: true,
@@ -1180,12 +1206,12 @@ foreach ($rows as $r) {
         },
         {
           extend: "collection",
-          text: "Columns",
+          text: <?= json_encode($jobReportText('Columns')) ?>,
           className: "buttons-colvis",
           autoClose: false,
           buttons: [
             { extend: "columnsToggle", columns: jobReportColumnIndexes },
-            { extend: "colvisRestore", text: "Restore columns" }
+            { extend: "colvisRestore", text: <?= json_encode($jobReportText('Restore columns')) ?> }
           ]
         }
       ],
@@ -1197,7 +1223,7 @@ foreach ($rows as $r) {
         $(this.api().table().container()).find('.job-report-table-scroll').attr({
           tabindex: 0,
           role: 'region',
-          'aria-label': 'Job reports table'
+          'aria-label': <?= json_encode($jobReportText('Job reports table')) ?>
         });
       }
     });

@@ -70,10 +70,16 @@
 </style>
 <?php 
 include 'sviatky.php'; 
+if (session_status() === PHP_SESSION_NONE) {
   session_start();
-  ?>
+}
+require_once __DIR__ . '/employee_language.php';
+require_once __DIR__ . '/profile_i18n.php';
+$profileLanguage ??= employeeLanguageForUser($conn, (int) ($_SESSION['user_id'] ?? 0));
+$profileText = profileTranslator($profileLanguage);
+?>
 <body class="hold-transition skin-blue sidebar-mini">
-<div class="wrapper">
+<div class="wrapper" lang="<?= EMPLOYEE_LANGUAGES[$profileLanguage] ?>">
 <? $today = date('Y-m-d'); ?>
 <? $year = $_REQUEST['year']; ?>
 
@@ -83,7 +89,7 @@ include 'sviatky.php';
     <!-- Content Header (Page header) -->
     <section class="content-header">
       <h1>
-        Detaily Dochádzky dňa <?php echo date('d.m.Y', strtotime($_GET['date'])); ?> 
+        <?= sprintf($profileText('Attendance details for %s'), date('d.m.Y', strtotime($_GET['date']))) ?>
       </h1>     
     </section>
     <!-- Main content -->
@@ -96,7 +102,7 @@ include 'sviatky.php';
                 <a href="#"
                     onclick="event.preventDefault(); window.history.back();"
                     class="btn btn-warning btn-sm btn-flat">
-                    <i class="fa fa-arrow-left"></i> Späť na prehľad
+                    <i class="fa fa-arrow-left"></i> <?= $profileText('Back to overview') ?>
                     </a>
                                 </div>
             </div>
@@ -276,11 +282,11 @@ $remainingSec = max(0, $leaveTsEpoch - time());
     }
 
     $breakdownStr =
-      'Práca: '.gmdate('H:i', $workSec).
-      (($doctorSec > 0) ? ' • Lekár: '.gmdate('H:i', $doctorSec) : '').
-      ' • Obed: '.gmdate('H:i', $effectiveLunch).
-      ' • Prestávky: '.gmdate('H:i', $breakSec).
-      ' • Čistý fond: '.gmdate('H:i', $requiredNetWork);
+      $profileText('Work') . ': '.gmdate('H:i', $workSec).
+      (($doctorSec > 0) ? ' • ' . $profileText('Doctor visit') . ': '.gmdate('H:i', $doctorSec) : '').
+      ' • ' . $profileText('Lunch') . ': '.gmdate('H:i', $effectiveLunch).
+      ' • ' . $profileText('Breaks') . ': '.gmdate('H:i', $breakSec).
+      ' • ' . $profileText('Required work time') . ': '.gmdate('H:i', $requiredNetWork);
   }
 }
 ?>
@@ -295,7 +301,7 @@ $remainingSec = max(0, $leaveTsEpoch - time());
     <div class="emp-left">
       <div class="emp-main">
         <p class="emp-name" style="margin:0;">
-          <i class="fa fa-sign-out"></i>&nbsp;Korektný čas odchodu:
+          <i class="fa fa-sign-out"></i>&nbsp;<?= $profileText('Earliest departure time') ?>:
           <span class="go-home-time" id="goHomeTime">
             <?php echo htmlspecialchars($goHomeTimeStr, ENT_QUOTES, 'UTF-8'); ?>
           </span>
@@ -303,13 +309,13 @@ $remainingSec = max(0, $leaveTsEpoch - time());
 
         <p class="emp-sub" style="margin:6px 0 0 0;">
           <span id="goHomeRemainWrap" style="<?php echo $isToday ? '' : 'display:none;'; ?>">
-            Zostáva: <b id="goHomeRemain"><?php echo htmlspecialchars($remainStr, ENT_QUOTES, 'UTF-8'); ?></b>
+            <?= $profileText('Time remaining') ?>: <b id="goHomeRemain"><?php echo htmlspecialchars($remainStr, ENT_QUOTES, 'UTF-8'); ?></b>
           </span>
           <span id="goHomeDoneWrap" style="<?php echo (!$isToday && $isDone) ? '' : 'display:none;'; ?>">
-            Splnené ✅
+            <?= $profileText('Time requirement met') ?> ✅
           </span>
           <span id="goHomeMissingWrap" style="<?php echo (!$isToday && !$isDone) ? '' : 'display:none;'; ?>">
-            Chýba: <b><?php echo gmdate('H:i', $missingNetWorkSec); ?></b>
+            <?= $profileText('Time shortfall') ?>: <b><?php echo gmdate('H:i', $missingNetWorkSec); ?></b>
           </span>
         </p>
 
@@ -331,7 +337,7 @@ $remainingSec = max(0, $leaveTsEpoch - time());
             </div>
           </div>
           <div class="emp-content">
-            <div class="emp-title">Dátum</div>
+            <div class="emp-title"><?= $profileText('Date') ?></div>
             <div class="emp-value">
               <?php echo htmlspecialchars(date('d.m.Y', strtotime($dayYmd)), ENT_QUOTES, 'UTF-8'); ?>
             </div>
@@ -347,11 +353,11 @@ $remainingSec = max(0, $leaveTsEpoch - time());
             <div class="box-body">
                 <table id="example7" class="table table-bordered table-hover" style="width: 100%; margin-bottom: 0;">
                 <thead>
-                  <th>Dátum</th>                  
-                  <th><center>Príchod</center></th>
-                  <th><center>Odchod</center></th>
-                  <th><center>Činnosť</center></th>
-                  <th><center>Trvanie</center></th>                  
+                  <th><?= $profileText('Date') ?></th>
+                  <th><center><?= $profileText('Clock in') ?></center></th>
+                  <th><center><?= $profileText('Clock out') ?></center></th>
+                  <th><center><?= $profileText('Activity') ?></center></th>
+                  <th><center><?= $profileText('Duration') ?></center></th>
                 </thead>
                 <tbody>
                   <?php
@@ -376,17 +382,17 @@ $remainingSec = max(0, $leaveTsEpoch - time());
                                                                
                       //$status = ($row['status'])?'<span class="label label-warning pull-right">ontime</span>':'<span class="label label-danger pull-right">late</span>';
                       echo "<tr class='".$rowClass."'>                                                  
-                          <td>".date('M d, Y', strtotime($row['date']))."</td>                          
-                          <td align='center'>".date('H:i:s', strtotime($row['time_in'])).$status."</td>
+                          <td>".date('d.m.Y', strtotime($row['date']))."</td>
+                          <td align='center'>".date('H:i:s', strtotime($row['time_in']))."</td>
                           <td align='center'>".date('H:i:s', strtotime($row['time_out']))."</td>
                           <td align='center'>";
                           SWITCH($row['movement']){
-                            case 1: echo "Práca"; break;
-                            case 2: echo  "Doma"; break;
-                            case 3: echo  "Prestávka"; break;
-                            case 4: echo  "Obed"; break;
-                            case 5: echo  "Dovolenka"; break;
-                            case 6: echo  "Lekár"; break;
+                            case 1: echo $profileText('Work'); break;
+                            case 2: echo $profileText('At home'); break;
+                            case 3: echo $profileText('Break'); break;
+                            case 4: echo $profileText('Lunch'); break;
+                            case 5: echo $profileText('Vacation'); break;
+                            case 6: echo $profileText('Doctor visit'); break;
                           }
                           echo "</td>";
                           echo "<td align='center'>";
@@ -469,7 +475,7 @@ function getRow(id){
     ,
     error: function(xhr, status, err) {
       console.error('getRow AJAX error:', status, err, xhr.responseText);
-      alert('Chyba načítania záznamu. Skontrolujte konzolu.');
+      alert(<?= json_encode($profileText('Could not load the attendance entry.')) ?>);
     }
   });
 }

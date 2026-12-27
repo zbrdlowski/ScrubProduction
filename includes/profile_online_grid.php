@@ -14,8 +14,8 @@ function online_status_meta($statusInt) {
     switch ((int)$statusInt) {
         case 1:  return ['label' => 'At work',   'icon' => 'fa-briefcase', 'bg' => 'bg-success'];
         case 2:  return ['label' => 'At home',   'icon' => 'fa-house-user','bg' => 'bg-danger'];
-        case 3:  return ['label' => 'Break',     'icon' => 'fa-smoking',   'bg' => 'bg-warning'];
-        case 4:  return ['label' => 'Lunch',     'icon' => 'fa-utensils',  'bg' => 'bg-info'];
+        case 3:  return ['label' => 'On a break',     'icon' => 'fa-smoking',   'bg' => 'bg-warning'];
+        case 4:  return ['label' => 'At lunch',     'icon' => 'fa-utensils',  'bg' => 'bg-info'];
         default: return ['label' => 'Unknown',   'icon' => 'fa-question',  'bg' => 'bg-secondary'];
     }
 }
@@ -61,7 +61,7 @@ function online_status_meta($statusInt) {
 
           <div class="mt-2">
             <span class="badge <?php echo $meta['bg']; ?>">
-              <?php echo htmlspecialchars($meta['label'], ENT_QUOTES, 'UTF-8'); ?>
+              <?php echo htmlspecialchars($profileText($meta['label']), ENT_QUOTES, 'UTF-8'); ?>
             </span>
           </div>
         </div>

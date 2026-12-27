@@ -8,6 +8,7 @@ require_once __DIR__ . '/activity_helper.php';
 require_once __DIR__ . '/category_sync_helper.php';
 require_once dirname(__DIR__, 2) . '/includes/orders_workflow_helpers.php';
 require_once dirname(__DIR__, 2) . '/includes/orders_plastics_gate_helpers.php';
+require_once dirname(__DIR__, 2) . '/includes/orders_product_scrub_note.php';
 
 function out_followup(int $code, array $payload): void
 {
@@ -243,6 +244,7 @@ while ($row = $addressRes->fetch_assoc()) {
 $stmt->close();
 
 $sourceMeta = followup_decode_json_map((string) ($sourceOrder['source_meta'] ?? ''));
+unset($sourceMeta[ORDER_PRODUCT_SCRUB_NOTE]);
 $parentCustomOrderId = (int) ($sourceMeta['custom_order_id'] ?? 0);
 $sourceMeta = followup_sanitize_child_source_meta($sourceMeta);
 $followupCode = $allowedTypes[$followupType];

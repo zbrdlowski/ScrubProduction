@@ -242,6 +242,61 @@ function productSpecNormalizeSourceKey(string $key): string
   return preg_replace('/-+/', '-', $key) ?? $key;
 }
 
+const PRODUCT_SPEC_PRODUCTION_DESCRIPTION_KEY = 'my-item-note';
+
+function productSpecGraphicsDescriptionFields(array $definitions): array
+{
+  $fields = [];
+  $byKey = array_column($definitions, null, 'spec_key');
+  foreach (['graphics_material' => 'Material', 'graphics_finish' => 'G - Graphics - Finish'] as $key => $label) {
+    if (isset($byKey[$key])) {
+      $field = $byKey[$key];
+      $field['label'] = $label;
+      $fields[] = $field;
+    }
+  }
+  return $fields;
+}
+
+function productSpecItemNoteKind(string $key): string
+{
+  $key = productSpecNormalizeSourceKey($key);
+  if (preg_match('/(?:^|-)(?:scrub-note|my-item-note|internal-note)$/', $key)) {
+    return 'scrub';
+  }
+  if (preg_match('/(?:^|-)(?:buyer-note|customer-note)$/', $key)
+    || in_array($key, ['note', 'graphics-note', 'plastics-note', 'seat-note', 'fitting-note'], true)) {
+    return 'buyer';
+  }
+  return '';
+}
+
+function productSpecDefinitionIsItemNote(array $definition): bool
+{
+  foreach (['spec_key', 'source_key', 'label'] as $key) {
+    if (productSpecItemNoteKind((string) ($definition[$key] ?? '')) !== '') {
+      return true;
+    }
+  }
+  return false;
+}
+
+function productSpecProductionDescriptionFromPost(): string
+{
+  $value = $_POST['production_description'] ?? '';
+  return is_string($value) ? str_replace(["\r\n", "\r"], "\n", trim($value)) : '';
+}
+
+function renderProductSpecProductionDescription(string $value = '', bool $disabled = false): string
+{
+  return '<label class="d-block w-100 bg-dark border border-info rounded p-3 mb-0">'
+    . '<span class="d-block font-weight-bold mb-2"><i class="fas fa-pen mr-2" aria-hidden="true"></i>Production description</span>'
+    . '<textarea name="production_description" rows="4" class="form-control"'
+    . ($disabled ? ' disabled data-custom-export-locked="1"' : '')
+    . ' placeholder="Describe what to print, including any parts, logos or placement instructions.">'
+    . htmlspecialchars($value, ENT_QUOTES, 'UTF-8') . '</textarea></label>';
+}
+
 function productSpecDecodeStoredFieldMeta(?string $rawValue): array
 {
   $rawValue = trim((string) $rawValue);

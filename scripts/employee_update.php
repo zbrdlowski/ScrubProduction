@@ -1,7 +1,9 @@
 <?php
 session_start();
-include '../includes/conn.php';
-require_once '../includes/auth.php';
+require_once __DIR__ . '/../includes/conn.php';
+require_once __DIR__ . '/../includes/auth.php';
+require_once __DIR__ . '/../includes/employee_language.php';
+require_once __DIR__ . '/../includes/order_display_preferences.php';
 
 $return_to = $_POST['return_to'] ?? '';
 
@@ -50,6 +52,24 @@ if (!$current) {
     $_SESSION['error'] = 'Employee not found';
     header("Location: " . $return_to);
     exit;
+}
+
+$language = $editor_permission >= 500 ? ($_POST['lang'] ?? null) : null;
+$headerExpanded = $editor_permission >= 500 ? ($_POST['header_expanded'] ?? null) : null;
+if ($language !== null || $headerExpanded !== null) {
+    $token = $_POST['preferences_csrf_token'] ?? null;
+    $expectedToken = $_SESSION['employee_preferences_csrf'] ?? '';
+    if (!is_string($token) || $expectedToken === '' || !hash_equals($expectedToken, $token)) {
+        $_SESSION['error'] = 'Reload the employee form and try again.';
+        header('Location: ' . $return_to);
+        exit;
+    }
+    if (($language !== null && (!is_string($language) || !isset(EMPLOYEE_LANGUAGES[$language])))
+        || ($headerExpanded !== null && !in_array($headerExpanded, ['0', '1'], true))) {
+        $_SESSION['error'] = 'Choose a valid language and order display setting.';
+        header('Location: ' . $return_to);
+        exit;
+    }
 }
 
 $firstname = trim($_POST['firstname'] ?? $current['firstname']);
@@ -213,10 +233,23 @@ if ($password !== '' && $editor_permission >= 500) {
     );
 }
 
-if ($stmt->execute()) {
+try {
+    if (!$conn->begin_transaction()) throw new RuntimeException('Could not start the employee update.');
+    if (!$stmt->execute()) {
+        throw new RuntimeException('Could not update the employee.');
+    }
+    if ($language !== null) {
+        saveEmployeeLanguage($conn, $empid, $language);
+    }
+    if ($headerExpanded !== null) {
+        saveOrderHeaderDisplayPreference($conn, $empid, $headerExpanded === '1');
+    }
+    if (!$conn->commit()) throw new RuntimeException('Could not commit the employee update.');
     $_SESSION['success'] = 'Zmeny úspešne uložené';
-} else {
-    $_SESSION['error'] = $stmt->error;
+} catch (Throwable $error) {
+    $conn->rollback();
+    error_log('Employee update: ' . $error->getMessage());
+    $_SESSION['error'] = 'Zmeny sa nepodarilo uložiť.';
 }
 
 $stmt->close();

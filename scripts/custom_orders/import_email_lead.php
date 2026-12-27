@@ -436,7 +436,7 @@ function customOrdersImportBuildOrderData(string $text, array $headers, string $
 
   $data = [
     'status' => 'LEAD',
-    'complexity_level' => 1,
+    'complexity_level' => 0,
     'source_channel' => 'Email',
     'social_platform' => '',
     'social_handle' => '',

@@ -112,7 +112,7 @@ if (!isset($conn))
 require_once __DIR__ . '/project_filters.php';
 $userId = intval($_SESSION['user_id'] ?? 0);
 
-function ppStatusBadge(string $s): string
+function ppStatusBadge(string $s, Closure $translate): string
 {
   $map = [
     'waiting' => ['secondary', 'Waiting'],
@@ -122,10 +122,11 @@ function ppStatusBadge(string $s): string
     'cancelled' => ['dark', 'Cancelled'],
   ];
   [$cls, $label] = $map[$s] ?? ['light', ucfirst($s)];
+  $label = htmlspecialchars($translate($label), ENT_QUOTES, 'UTF-8');
   return "<span class=\"badge badge-{$cls}\">{$label}</span>";
 }
 
-function ppPriorityBadge(string $p): string
+function ppPriorityBadge(string $p, Closure $translate): string
 {
   $map = [
     'low' => ['secondary', 'Low'],
@@ -134,6 +135,7 @@ function ppPriorityBadge(string $p): string
     'urgent' => ['danger', 'Urgent'],
   ];
   [$cls, $label] = $map[$p] ?? ['light', ucfirst($p)];
+  $label = htmlspecialchars($translate($label), ENT_QUOTES, 'UTF-8');
   return "<span class=\"badge badge-{$cls}\">{$label}</span>";
 }
 
@@ -147,15 +149,15 @@ function ppAvatarSrc(?string $photo): string
   return 'images/' . ltrim($photo, '/');
 }
 
-function ppAvatarImg(?string $photo, string $name = '', string $class = 'project-avatar-sm'): string
+function ppAvatarImg(?string $photo, string $name, string $class): string
 {
   $src = htmlspecialchars(ppAvatarSrc($photo), ENT_QUOTES, 'UTF-8');
-  $alt = htmlspecialchars($name ?: 'User', ENT_QUOTES, 'UTF-8');
+  $alt = htmlspecialchars($name, ENT_QUOTES, 'UTF-8');
   $cls = htmlspecialchars($class, ENT_QUOTES, 'UTF-8');
   return "<img src=\"{$src}\" alt=\"{$alt}\" title=\"{$alt}\" class=\"{$cls}\" onerror=\"this.src='images/profile.jpg';\">";
 }
 
-function ppParseParticipants(?string $packed): array
+function ppParseParticipants(?string $packed, Closure $translate): array
 {
   $participants = [];
 
@@ -174,7 +176,7 @@ function ppParseParticipants(?string $packed): array
 
     $participants[$id] = [
       'id' => $id,
-      'name' => $name !== '' ? $name : 'Employee #' . $id,
+      'name' => $name !== '' ? $name : sprintf($translate('Employee #%d'), $id),
       'photo' => $photo,
       'total_tasks' => $totalTasks,
       'done_tasks' => $doneTasks,
@@ -252,7 +254,7 @@ if ($userId > 0) {
     $res = $stmt->get_result();
 
     while ($row = $res->fetch_assoc()) {
-      $row['_participants'] = ppParseParticipants($row['participants'] ?? '');
+      $row['_participants'] = ppParseParticipants($row['participants'] ?? '', $profileText);
       $projects[] = $row;
     }
 
@@ -263,31 +265,31 @@ if ($userId > 0) {
 
 <div class="d-flex justify-content-between align-items-center mb-3">
   <h5 class="mb-0" style="color:#e4e6eb;">
-    <i class="fas fa-project-diagram mr-2"></i>My active projects
+    <i class="fas fa-project-diagram mr-2"></i><?= $profileText('My active projects') ?>
     <span class="badge badge-warning ml-1"><?= count($projects) ?></span>
   </h5>
 
   <a href="?page=projects" class="btn btn-sm btn-primary">
-    <i class="fas fa-folder-open"></i> Open Projects
+    <i class="fas fa-folder-open"></i> <?= $profileText('Open Projects') ?>
   </a>
 </div>
 
 <?php if (empty($projects)): ?>
-  <div class="alert alert-info mb-0">Nemáš aktuálne rozpracované projekty.</div>
+  <div class="alert alert-info mb-0"><?= $profileText('You have no active projects.') ?></div>
 <?php else: ?>
   <div class="table-responsive">
     <table id="profileProjectsTable" class="table table-bordered table-hover table-sm">
       <thead>
         <tr style="background:#343a40;color:#fff;">
-          <th>Project</th>
-          <th class="text-center" width="13%">Responsible</th>
-          <th class="text-center" width="12%">Team</th>
-          <th class="text-center" width="8%">Priority</th>
-          <th class="text-center" width="8%">Status</th>
-          <th width="15%">Progress</th>
-          <th class="text-center" width="7%">Due</th>
-          <th class="text-center" width="6%">Hours</th>
-          <th class="text-center" width="8%">Actions</th>
+          <th><?= $profileText('Project') ?></th>
+          <th class="text-center" width="13%"><?= $profileText('Responsible') ?></th>
+          <th class="text-center" width="12%"><?= $profileText('Team') ?></th>
+          <th class="text-center" width="8%"><?= $profileText('Priority') ?></th>
+          <th class="text-center" width="8%"><?= $profileText('Status') ?></th>
+          <th width="15%"><?= $profileText('Progress') ?></th>
+          <th class="text-center" width="7%"><?= $profileText('Due') ?></th>
+          <th class="text-center" width="6%"><?= $profileText('Hours') ?></th>
+          <th class="text-center" width="8%"><?= $profileText('Actions') ?></th>
         </tr>
       </thead>
       <tbody>
@@ -349,7 +351,7 @@ if ($userId > 0) {
               <?php else: ?>
                 <div class="project-user-line text-muted justify-content-center" style="font-size:12px;">
                   <span class="project-general-icon"><i class="fas fa-layer-group"></i></span>
-                  <span class="project-user-text">General</span>
+                  <span class="project-user-text"><?= $profileText('General') ?></span>
                 </div>
               <?php endif; ?>
             </td>
@@ -357,22 +359,22 @@ if ($userId > 0) {
               <?php if (!empty($participants)): ?>
                 <div class="project-avatar-group">
                   <?php foreach (array_slice($participants, 0, 5) as $participant): ?>
-                    <?= ppAvatarImg($participant['photo'] ?? '', $participant['name'] . ' — ' . intval($participant['done_tasks']) . '/' . intval($participant['total_tasks']) . ' tasks', 'project-avatar-sm project-avatar-stacked') ?>
+                    <?= ppAvatarImg($participant['photo'] ?? '', $participant['name'] . ' — ' . sprintf($profileText('Tasks completed: %d/%d'), $participant['done_tasks'], $participant['total_tasks']), 'project-avatar-sm project-avatar-stacked') ?>
                   <?php endforeach; ?>
                   <?php if (count($participants) > 5): ?>
                     <span class="project-avatar-sm project-avatar-stacked project-avatar-more-count"
-                      title="+<?= count($participants) - 5 ?> more people">+<?= count($participants) - 5 ?></span>
+                      title="<?= sprintf($profileText('Additional people: %d'), count($participants) - 5) ?>">+<?= count($participants) - 5 ?></span>
                   <?php endif; ?>
                 </div>
               <?php else: ?>
                 <span class="project-participant-empty">—</span>
               <?php endif; ?>
             </td>
-            <td class="text-center"><?= ppPriorityBadge($p['priority']) ?></td>
-            <td class="text-center"><?= ppStatusBadge($p['status']) ?></td>
+            <td class="text-center"><?= ppPriorityBadge($p['priority'], $profileText) ?></td>
+            <td class="text-center"><?= ppStatusBadge($p['status'], $profileText) ?></td>
             <td>
               <div class="d-flex justify-content-between mb-1" style="font-size:11px;">
-                <span class="text-muted"><?= $done ?>/<?= $total ?> tasks</span>
+                <span class="text-muted"><?= sprintf($profileText('Tasks completed: %d/%d'), $done, $total) ?></span>
                 <span style="color:#e4e6eb;font-weight:600;"><?= $pct ?>%</span>
               </div>
               <div class="progress" style="height:7px;border-radius:4px;">
@@ -392,7 +394,7 @@ if ($userId > 0) {
               <?= number_format(floatval($p['total_hours']), 1) ?>h
             </td>
             <td class="text-center text-nowrap">
-              <a href="?page=projects&view=<?= intval($p['id']) ?>" class="btn btn-xs btn-primary" title="Open">
+              <a href="?page=projects&view=<?= intval($p['id']) ?>" class="btn btn-xs btn-primary" title="<?= $profileText('Open') ?>">
                 <i class="fas fa-folder-open"></i>
               </a>
             </td>

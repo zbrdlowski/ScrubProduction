@@ -4,8 +4,10 @@ session_start();
 $base = dirname(__DIR__, 2);
 
 require_once $base . '/includes/conn.php';
+require_once $base . '/includes/auth.php';
 require_once $base . '/includes/orders_status_helpers.php';
 require_once $base . '/includes/orders_workflow_helpers.php';
+require_once $base . '/includes/orders_quick_item_status.php';
 require_once $base . '/includes/orders_plastics_gate_helpers.php';
 require_once $base . '/includes/order_item_assignment_helpers.php';
 require_once $base . '/includes/render_assigned_users.php';
@@ -20,8 +22,22 @@ if (!isset($_SESSION['user_id'])) {
 
 $itemId = (int)($_POST['item_id'] ?? 0);
 $newStatus = trim($_POST['status'] ?? '');
-$note = trim($_POST['note'] ?? '');
-$expectedDate = trim($_POST['expected_date'] ?? '');
+$quickEdit = array_key_exists('quick_order_id', $_POST);
+$note = $quickEdit ? '' : trim($_POST['note'] ?? '');
+$expectedDate = $quickEdit ? '' : trim($_POST['expected_date'] ?? '');
+$quickScope = '';
+$quickOrderId = $quickEdit ? filter_var($_POST['quick_order_id'], FILTER_VALIDATE_INT) : 0;
+if ($quickEdit) {
+    $quickScope = ordersQuickItemStatusScope();
+    $token = $_POST['csrf_token'] ?? null;
+    if ($quickScope === ''
+        || !is_string($token) || empty($_SESSION['orders_quick_status_csrf'])
+        || !hash_equals($_SESSION['orders_quick_status_csrf'], $token)) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'message' => 'You cannot edit item statuses from this list.']);
+        exit;
+    }
+}
 
 if (!$itemId || $newStatus === '') {
     echo json_encode(['success' => false, 'message' => 'Invalid request']);
@@ -46,7 +62,14 @@ if (!$item) {
 }
 
 $orderId = (int)$item['order_id'];
+if ($quickEdit && $quickOrderId !== $orderId) {
+    http_response_code(403);
+    echo json_encode(['success' => false, 'message' => 'This item does not belong to the selected order.']);
+    exit;
+}
 $userId = (int)$_SESSION['user_id'];
+// Loading definitions can initialize their schema. Do this before taking the order lock.
+ordersLoadStatusDefinitions($conn);
 $conn->begin_transaction();
 
 // Always lock parent before child. This prevents a deadlock when two items in
@@ -64,7 +87,8 @@ if (!$orderExists) {
 }
 
 $stmt = $conn->prepare("
-    SELECT id, order_id, status, item_type_code, sku, custom_label, options_json, internal_options_json
+    SELECT id, order_id, status, item_type_code, sku, title, custom_label, options_json, internal_options_json,
+           waiting_note, expected_date
     FROM order_items
     WHERE id = ?
       AND order_id = ?
@@ -81,6 +105,17 @@ if (!$item) {
     $conn->rollback();
     echo json_encode(['success' => false, 'message' => 'Item not found']);
     exit;
+}
+
+if ($quickEdit) {
+    if (!ordersQuickItemStatusAllows($item, $quickScope)) {
+        $conn->rollback();
+        http_response_code(403);
+        echo json_encode(['success' => false, 'message' => 'This item cannot be edited by your department.']);
+        exit;
+    }
+    $note = (string) ($item['waiting_note'] ?? '');
+    $expectedDate = (string) ($item['expected_date'] ?? '');
 }
 
 $oldStatus = $item['status'];
@@ -210,7 +245,7 @@ if ($isActualStatusChange && $normalizedNewStatus === 'READY') {
 
 $autoItemAssigned = $autoPreparedAssigned || $autoCheckedAssigned;
 
-$nullableNote = $note !== '' ? $note : null;
+$nullableNote = $quickEdit ? $item['waiting_note'] : ($note !== '' ? $note : null);
 $update = $conn->prepare("
     UPDATE order_items
     SET status = ?,

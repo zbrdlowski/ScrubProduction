@@ -54,12 +54,13 @@ if ($categoryInfo === '') {
   }
 }
 
+$conn->begin_transaction();
 $stmt = $conn->prepare("
   SELECT order_id, options_json
   FROM order_items
   WHERE id = ?
     AND deleted_at IS NULL
-  LIMIT 1
+  LIMIT 1 FOR UPDATE
 ");
 $stmt->bind_param('i', $itemId);
 $stmt->execute();
@@ -67,6 +68,7 @@ $old = $stmt->get_result()->fetch_assoc();
 $stmt->close();
 
 if (!$old) {
+  $conn->rollback();
   out(['ok' => false, 'error' => 'Item not found']);
 }
 
@@ -96,11 +98,13 @@ $setAliases($data, ['category_modelcode', 'modelcode', 'model_code', 'design_cod
 
 $newJson = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
 if ($newJson === false) {
+  $conn->rollback();
   out(['ok' => false, 'error' => 'Could not encode options JSON']);
 }
 
 $oldNormalizedJson = json_encode($oldData, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
 if ($oldNormalizedJson === $newJson) {
+  $conn->commit();
   out(['ok' => true, 'unchanged' => true, 'order_id' => (int) $old['order_id'], 'category_info' => $categoryInfo]);
 }
 
@@ -114,6 +118,7 @@ $stmt = $conn->prepare("
 $stmt->bind_param('sii', $newJson, $userId, $itemId);
 $stmt->execute();
 $stmt->close();
+$conn->commit();
 
 log_order_activity(
   $conn,

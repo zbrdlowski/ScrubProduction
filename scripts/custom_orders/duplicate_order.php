@@ -11,7 +11,8 @@ if ($orderId <= 0) {
 }
 
 try {
-  $duplicateOrderId = customOrdersDuplicateOrder($conn, $orderId, $userId);
+  $complexityLevel = customOrdersComplexityLevel($_POST['number_complexity_level'] ?? null);
+  $duplicateOrderId = customOrdersDuplicateOrder($conn, $orderId, $userId, $complexityLevel);
   $duplicate = customOrdersGetOrder($conn, $duplicateOrderId);
   $duplicateNumber = trim((string) ($duplicate['official_order_number'] ?? ''));
   if ($duplicateNumber === '') {

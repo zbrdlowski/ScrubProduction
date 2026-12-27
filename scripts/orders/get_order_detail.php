@@ -368,6 +368,10 @@ function productSpecFieldRoleFromParts(string $specKey, string $sourceKey, strin
       return 'waterproof_seams';
     }
 
+    if (preg_match('/(?:^|-)printed-ribs$/', $candidate)) {
+      return 'printed_ribs';
+    }
+
     if ($candidate === 'printer' || preg_match('/(?:^|-)printer$/', $candidate)) {
       return 'printer';
     }
@@ -495,9 +499,9 @@ function productSpecFieldMeta(array $definition): array
     productSpecAddControlClass($meta, 'item-print-grip');
   } elseif ($fieldRole === 'tr_swingarms') {
     productSpecAddControlClass($meta, 'item-print-tr-swingarms');
-  } elseif ($fieldRole === 'waterproof_seams') {
-    productSpecAddControlClass($meta, 'item-print-waterproof-seams');
-    $meta['wrapper_class'] .= ' print-setting-field-waterproof-seams';
+  } elseif (in_array($fieldRole, ['waterproof_seams', 'printed_ribs'], true)) {
+    productSpecAddControlClass($meta, 'item-print-seat-attention');
+    $meta['wrapper_class'] .= ' print-setting-field-seat-attention';
   } elseif ($fieldRole === 'printer') {
     productSpecAddControlClass($meta, 'item-print-printer');
   }
@@ -756,6 +760,66 @@ function orderDetailBuyerNoteValue(array $order, array $sourceMeta): string
   }
 
   return productSpecValueFromKeys($order, ['note', 'customer_note', 'buyer_note', 'remark']);
+}
+
+function orderDetailProductNoteType(string $key, array $typesByKey = []): string
+{
+  $key = productSpecNormalizeKey($key);
+  if (isset($typesByKey[$key])) {
+    return $typesByKey[$key];
+  }
+  if (preg_match('/(?:^|-)(?:scrub-note|my-item-note|internal-note)$/', $key)) {
+    return 'Scrub Note';
+  }
+  if (preg_match('/(?:^|-)(?:buyer-note|customer-note)$/', $key)
+    || in_array($key, ['note', 'remark', 'graphics-note', 'plastics-note', 'seat-note', 'fitting-note'], true)) {
+    return 'Buyer Note';
+  }
+  return '';
+}
+
+function orderDetailItemProductNotes(array $options, array $internalOptions, array $typesByKey): array
+{
+  $rawOptions = $options['_source_raw'] ?? [];
+  if (is_string($rawOptions)) {
+    $rawOptions = jsonDecodeAssocSafe($rawOptions);
+  }
+
+  $scrubNoteOverride = ordersItemScrubNoteOverride($options);
+  $notes = $scrubNoteOverride === null ? [] : ['Scrub Note' => [$scrubNoteOverride]];
+  // Use stored edits first, then the imported option values, then the raw import.
+  foreach ([$internalOptions, $options, (array) $rawOptions] as $source) {
+    $sourceNotes = [];
+    foreach ($source as $key => $value) {
+      $type = orderDetailProductNoteType((string) $key, $typesByKey);
+      if ($type !== '' && !isset($notes[$type]) && productSpecValueIsFilled($value)) {
+        $sourceNotes[$type][] = (string) $value;
+      }
+    }
+    $notes += $sourceNotes;
+  }
+  return $notes;
+}
+
+function orderDetailAddProductNote(array &$notes, string $type, string $value): void
+{
+  $text = trim(str_replace(["\r\n", "\r"], "\n", $value));
+  if ($text === '') {
+    return;
+  }
+  $key = preg_replace('/\s+/u', ' ', $text) ?? $text;
+  $notes[$key]['text'] ??= $text;
+  $notes[$key]['types'][$type] = true;
+}
+
+function orderDetailProductNoteText(array $notes): string
+{
+  $blocks = [];
+  foreach ($notes as $note) {
+    $types = array_intersect(['Scrub Note', 'Buyer Note'], array_keys($note['types']));
+    $blocks[] = implode(' / ', $types) . ":\n" . $note['text'];
+  }
+  return implode("\n\n", $blocks);
 }
 
 function productSpecFieldHasAnyValue(array $meta, array $extOptArr, array $internalOptArr): bool
@@ -1565,6 +1629,9 @@ require_once $base . '/includes/orders_pending_contact_helpers.php';
 require_once $base . '/includes/orders_address_helpers.php';
 require_once $base . '/includes/orders_category_display_helpers.php';
 require_once $base . '/includes/orders_multishipping_helpers.php';
+require_once $base . '/includes/orders_quick_item_status.php';
+require_once $base . '/includes/order_display_preferences.php';
+require_once $base . '/includes/orders_product_scrub_note.php';
 require_once $base . '/includes/get_order_detail_product_spec_selects.php';
 require_once $base . '/includes/shipping_methods.php';
 require_once __DIR__ . '/department_config.php';
@@ -1902,6 +1969,14 @@ function fittingItemNoteFromItems(array $items): string
     $opts = labelDecodeJsonAssoc($item['options_json'] ?? '');
     $intOpts = labelDecodeJsonAssoc($item['internal_options_json'] ?? '');
 
+    $scrubNoteOverride = ordersItemScrubNoteOverride($opts);
+    if ($scrubNoteOverride !== null) {
+      if ($scrubNoteOverride !== '') {
+        return $scrubNoteOverride;
+      }
+      continue;
+    }
+
     $note = labelNoteValueFromKeys($intOpts, ['_fitting_my_item_note', '_my_item_note', '_fitting_note', '_note', '_graphics_my_item_note', '_graphics_note', '_scrub_note']);
     if ($note === '') {
       $note = labelNoteValueFromKeys($opts, ['my-item-note', 'my_item_note', 'My item note', 'My Item Note', 'internal_note', 'internal-note', 'note', 'Note', 'scrub-note', 'scrub_note', 'Scrub note']);
@@ -2010,6 +2085,10 @@ if (!is_array($sourceMeta)) {
 }
 $sourceMeta = orderDetailSanitizeFollowupSourceMeta($sourceMeta);
 $orderBuyerNote = orderDetailBuyerNoteValue($order, $sourceMeta);
+$storedProductScrubNote = ordersProductScrubNoteOverride($sourceMeta);
+if ($ordersCanManage) {
+  $_SESSION['orders_product_scrub_note_csrf'] ??= bin2hex(random_bytes(32));
+}
 
 $isCustomOrder = strtoupper(trim((string) ($order['source_code'] ?? ''))) === 'CUSTOM';
 $isFollowupOrder = orderDetailSourceMetaIsFollowup($sourceMeta);
@@ -3118,6 +3197,12 @@ if ($photoTableCheck && $photoTableCheck->num_rows > 0) {
 }
 
 // --- build HTML ---
+$quickItemStatusScope = ordersQuickItemStatusScope();
+$quickItemCount = $quickItemStatusScope === '' ? 0 : count(array_filter($items,
+  static fn(array $item): bool => ordersQuickItemStatusAllows($item, $quickItemStatusScope)));
+$orderHeaderExpanded = orderHeaderExpandedByDefault($conn, $currentUserId) ? 'true' : 'false';
+$orderHeaderCopyNumber = trim((string) ($order['order_number'] ?? $order['external_order_id'] ?? $orderId));
+$orderPhotoCount = count($orderPhotos);
 ob_start();
 ?>
 <style>
@@ -3421,25 +3506,54 @@ ob_start();
   }
 
   .order-detail-header-title {
-    min-width: 220px;
     display: inline-flex;
     align-items: center;
     flex-wrap: wrap;
     gap: 6px;
   }
 
+  .order-detail-header-bar {
+    gap: 8px;
+  }
+
+  .order-header-number {
+    color: inherit;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+  }
+
+  .order-header-number.copy-success {
+    color: #5ee28a;
+  }
+
+  .order-header-toggle[aria-expanded="true"] i {
+    transform: rotate(180deg);
+  }
+
+  .order-detail-card[data-order-header-expanded="false"] > .order-detail-header {
+    padding-block: 8px;
+  }
+
+  .order-detail-card[data-order-header-expanded="false"] .btn-edit-order-header,
+  .order-detail-card[data-order-header-expanded="false"] .order-detail-header-actions,
+  .order-detail-card[data-order-header-expanded="false"] > .order-detail-header-panel,
+  .order-detail-card[data-order-header-expanded="true"] .order-header-gallery {
+    display: none !important;
+  }
+
+  .order-detail-card[data-order-header-expanded="true"] > .order-detail-items {
+    padding-top: 0;
+  }
+
   .order-detail-header-actions {
     gap: 6px;
-    flex: 0 0 auto;
-    flex-wrap: nowrap !important;
     max-width: 100%;
   }
 
   .order-detail-header-selects {
     display: inline-flex;
     align-items: center;
-    flex: 0 0 auto;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     gap: 6px;
   }
 
@@ -3836,14 +3950,6 @@ ob_start();
     width: 100%;
   }
 
-  .manual-add-item-form .manual-item-note-spec-row .g-options-bar {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
-    align-items: stretch;
-    width: 100%;
-  }
-
   .manual-add-item-form .manual-item-spec-group .product-spec-label {
     width: 100%;
     max-width: none;
@@ -3868,11 +3974,6 @@ ob_start();
     padding-right: .42rem;
   }
 
-  @media (max-width: 767.98px) {
-    .manual-add-item-form .manual-item-note-spec-row .g-options-bar {
-      grid-template-columns: 1fr;
-    }
-  }
   .order-detail-table tbody tr.item-info-row:focus-within>td,
   .order-detail-table tbody tr.g-item-options-row:focus-within>td {
     box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
@@ -4089,7 +4190,7 @@ ob_start();
 
   .print-setting-field-grip.product-spec-state-attention,
   .print-setting-field-swingarms.product-spec-state-attention,
-  .print-setting-field-waterproof-seams.product-spec-state-attention {
+  .print-setting-field-seat-attention.product-spec-state-attention {
     border-color: #ff233d;
     background: linear-gradient(180deg, rgba(255, 35, 61, .88) 0%, rgba(190, 15, 34, .78) 100%);
     box-shadow:
@@ -4099,13 +4200,13 @@ ob_start();
 
   .print-setting-field-grip.product-spec-state-attention .product-spec-label-title,
   .print-setting-field-swingarms.product-spec-state-attention .product-spec-label-title,
-  .print-setting-field-waterproof-seams.product-spec-state-attention .product-spec-label-title {
+  .print-setting-field-seat-attention.product-spec-state-attention .product-spec-label-title {
     color: #fff;
   }
 
   .print-setting-field-grip.product-spec-state-attention .item-print-grip,
   .print-setting-field-swingarms.product-spec-state-attention .item-print-tr-swingarms,
-  .print-setting-field-waterproof-seams.product-spec-state-attention .item-print-waterproof-seams {
+  .print-setting-field-seat-attention.product-spec-state-attention .item-print-seat-attention {
     border-color: rgba(255, 255, 255, .65);
     background-color: rgba(83, 8, 18, .96);
     color: #fff;
@@ -4113,7 +4214,7 @@ ob_start();
 
   .print-setting-field-grip.product-spec-state-attention .item-print-grip:focus,
   .print-setting-field-swingarms.product-spec-state-attention .item-print-tr-swingarms:focus,
-  .print-setting-field-waterproof-seams.product-spec-state-attention .item-print-waterproof-seams:focus {
+  .print-setting-field-seat-attention.product-spec-state-attention .item-print-seat-attention:focus {
     border-color: #fff;
     box-shadow: 0 0 0 .2rem rgba(255, 35, 61, .28);
   }
@@ -5565,22 +5666,33 @@ ob_start();
 </style>
 <div class="p-3">
   <div class="card card-dark order-detail-card mb-0"
+    data-order-header-expanded="<?= $orderHeaderExpanded ?>"
     style="--order-detail-accent: <?php echo h($detailAccentColor); ?>; border-radius:14px; overflow:hidden;">
     <div class="order-detail-header">
-      <div class="d-flex justify-content-between align-items-start flex-wrap">
+      <div class="order-detail-header-bar d-flex align-items-center flex-wrap">
         <div class="order-detail-header-title">
-          <b class="btn-copy-inline"
-            data-copy="<?php echo h($order['order_number'] ?? $order['external_order_id'] ?? $orderId); ?>"
-            title="Click to copy order number"
-            style="cursor:pointer;">#<?php echo h($order['order_number'] ?? $order['external_order_id'] ?? $orderId); ?></b>
+          <button type="button" class="btn btn-sm btn-outline-secondary order-header-toggle"
+            id="order-header-toggle-<?= $orderId ?>"
+            aria-controls="order-header-actions-<?= $orderId ?> order-header-panel-<?= $orderId ?><?= $ordersCanManage ? ' order-header-edit-' . $orderId : '' ?>"
+            aria-expanded="<?= $orderHeaderExpanded ?>" aria-label="Order header" title="Toggle order header">
+            <i class="fas fa-chevron-down" aria-hidden="true"></i>
+          </button>
+          <button type="button" class="btn btn-sm btn-copy-inline order-header-number"
+            data-copy="<?= h($orderHeaderCopyNumber) ?>" title="Copy order number"
+            aria-label="Copy order number <?= h($orderHeaderCopyNumber) ?>">
+            #<?= h($orderHeaderCopyNumber) ?> <i class="far fa-copy ml-1" aria-hidden="true"></i>
+          </button>
           <?php if ($ordersCanManage): ?>
             <button type="button" class="btn btn-sm btn-light btn-edit-order-header"
-              data-order-id="<?php echo (int) $orderId; ?>" data-mode="edit">
+              id="order-header-edit-<?= $orderId ?>" data-order-id="<?= $orderId ?>" data-mode="edit">
               ✏️ Edit header
             </button>
           <?php endif; ?>
         </div>
-        <div class="d-flex justify-content-end align-items-center flex-wrap order-detail-header-actions">
+        <button type="button" class="btn btn-sm btn-outline-info ml-auto order-header-gallery"<?= $orderPhotoCount === 0 ? ' hidden' : '' ?>>
+          <i class="far fa-images mr-1" aria-hidden="true"></i> Photos <span class="order-header-photo-count"><?= $orderPhotoCount ?></span>
+        </button>
+        <div class="d-flex align-items-center justify-content-end flex-wrap ml-auto order-detail-header-actions" id="order-header-actions-<?= $orderId ?>">
           <?php
           $priorityOptions = [
             0 => 'Normal',
@@ -5706,7 +5818,7 @@ ob_start();
 
 
 
-    <div class="card-body">
+    <div class="card-body pb-0 order-detail-header-panel" id="order-header-panel-<?= $orderId ?>">
 
       <div class="row order-header-main-row align-items-stretch">
         <div class="col-lg-8 order-header-left-stack d-flex flex-column">
@@ -5714,7 +5826,6 @@ ob_start();
           <div class="order-header-summary order-summary-meta">
             <?php
             $customerDisplayName = $order['customer_name'] ?: $order['customer_email'] ?: '-';
-            $orderHeaderCopyNumber = trim((string) ($order['order_number'] ?? $order['external_order_id'] ?? $orderId));
             $orderCustomerNameCopy = trim($orderHeaderCopyNumber . ($customerDisplayName !== '' && $customerDisplayName !== '-' ? ' ' . $customerDisplayName : ''));
             ?>
             <div class="order-summary-meta-item">
@@ -6644,7 +6755,7 @@ ob_start();
         <div class="<?php echo $productionNoteColClass; ?>">
           <div class="card bg-dark border-info production-note-box">
             <div class="card-header d-flex align-items-start justify-content-between">
-              <b>Production Note</b>
+              <b>Administrations Notes</b>
               <button type="button" class="btn btn-sm btn-outline-info ml-auto btn-edit-production-note">
                 Add note
               </button>
@@ -6653,7 +6764,7 @@ ob_start();
             <div class="card-body">
               <div class="production-note-thread" style="max-height:260px; overflow-y:auto;">
                 <?php if (empty($productionNotes)): ?>
-                  <span class="text-muted production-note-empty">No production notes yet.</span>
+                  <span class="text-muted production-note-empty">No notes yet.</span>
                 <?php else: ?>
                   <?php foreach ($productionNotes as $noteRow): ?>
                     <?php
@@ -6872,11 +6983,21 @@ ob_start();
         </div>
       </div>
 
+    </div>
+
+    <div class="card-body order-detail-items">
       <div class="table-responsive">
         <table class="table table-sm table-bordered mb-0 order-detail-table">
           <tbody>
 
-            <?php $hasGraphicsTransferColumn = count(array_filter($items,static fn($row)=>strtoupper(trim((string)($row['item_type_code'] ?? '')))==='G')) > 0; ?>
+            <?php
+            $productNotes = [];
+            $productNoteBlocks = [];
+            if ($storedProductScrubNote !== null) {
+              orderDetailAddProductNote($productNotes, 'Scrub Note', $storedProductScrubNote);
+            }
+            $hasGraphicsTransferColumn = count(array_filter($items,static fn($row)=>strtoupper(trim((string)($row['item_type_code'] ?? '')))==='G')) > 0;
+            ?>
             <?php foreach ($items as $it): ?>
               <?php
               $seatPatchGroupItemId = (int) ($it['id'] ?? 0);
@@ -7313,14 +7434,17 @@ ob_start();
                 $itemSpecDepartment = productSpecDepartmentForItem($it);
                 $itemProductSpecFields = [];
                 $showItemProductSpecRow = false;
-                $shouldRenderProductSpecFields = $itemSpecDepartment !== '' && ($hasOptionsForm || $itemSpecDepartment === 'F');
-                if ($shouldRenderProductSpecFields) {
-                  foreach (productSpecFieldDefinitions($conn, $itemSpecDepartment) as $productSpecDefinition) {
+                $itemProductNoteFields = [];
+                $itemProductNoteTypesByKey = [];
+                $descriptionJob = $itemSpecDepartment === 'G' && isset(GRAPHICS_DESCRIPTION_SUBCATEGORIES[$itemSubcat]);
+                $shouldRenderProductSpecFields = $hasOptionsForm || $itemSpecDepartment === 'F';
+                if ($itemSpecDepartment !== '') {
+                  $productSpecDefinitions = productSpecFieldDefinitions($conn, $itemSpecDepartment);
+                  if ($descriptionJob) {
+                    $productSpecDefinitions = productSpecGraphicsDescriptionFields($productSpecDefinitions);
+                  }
+                  foreach ($productSpecDefinitions as $productSpecDefinition) {
                     $fieldMeta = productSpecFieldMeta($productSpecDefinition);
-
-                    $isEbayOrder = strpos(strtoupper((string) ($order['source_code'] ?? '')), 'EBAY') !== false;
-
-                    $fieldSourceKey = productSpecNormalizeKey((string) ($fieldMeta['source_key'] ?? ''));
 
                     // Žiadne source-specific filtrovanie.
                     // Zobraz iba to, čo je aktívne v controlls.php / product_spec_options.
@@ -7331,13 +7455,27 @@ ob_start();
                     );
                     $fieldAppliesToSubcategories = (int) ($fieldMeta['apply_to_subcategories'] ?? 0) === 1;
 
-                    if ($itemSpecDepartment === 'G' && $itemSubcat !== '') {
+                    if ($itemSpecDepartment === 'G' && $itemSubcat !== '' && !$descriptionJob) {
                       if ($fieldSubcategory === '' && !$fieldAppliesToSubcategories) {
                         continue;
                       }
                     }
 
                     if ($fieldSubcategory !== '' && $fieldSubcategory !== $itemSubcat) {
+                      continue;
+                    }
+
+                    $noteType = orderDetailProductNoteType($fieldMeta['spec_key'])
+                      ?: orderDetailProductNoteType($fieldMeta['source_key'])
+                      ?: orderDetailProductNoteType($fieldMeta['label']);
+                    if ($noteType !== '') {
+                      $itemProductNoteFields[$noteType][] = $fieldMeta;
+                      foreach (array_merge($fieldMeta['source_keys'], [$fieldMeta['internal_key']]) as $noteKey) {
+                        $itemProductNoteTypesByKey[productSpecNormalizeKey($noteKey)] = $noteType;
+                      }
+                      continue;
+                    }
+                    if (!$shouldRenderProductSpecFields) {
                       continue;
                     }
 
@@ -7379,6 +7517,44 @@ ob_start();
                   // jeden definovaný formulárový prvok — aj keď ešte nemá hodnotu.
                   if (!empty($itemProductSpecFields)) {
                     $showItemProductSpecRow = true;
+                  }
+                }
+
+                if (!ordersIsDiscountItem($it)) {
+                  $productionDescription = $descriptionJob
+                    ? productSpecValueFromKeys($extOptArr, [PRODUCT_SPEC_PRODUCTION_DESCRIPTION_KEY])
+                    : '';
+                  if ($productionDescription !== '') {
+                    $itemTitle = trim((string) ($it['title'] ?? ''));
+                    if ($itemTitle === '') {
+                      $itemTitle = 'Item #' . (int) $it['id'];
+                    }
+                    $subcategoryLabel = GRAPHICS_DESCRIPTION_SUBCATEGORIES[$itemSubcat];
+                    // Keep the description tied to the item when the order's Scrub Note is edited.
+                    $productNoteBlocks[] = "$itemTitle · $subcategoryLabel\n$productionDescription";
+                  }
+                  $itemProductNotes = orderDetailItemProductNotes($extOptArr, $internalOptArr, $itemProductNoteTypesByKey);
+                  if ($shouldRenderProductSpecFields) {
+                    foreach ($itemProductNoteFields as $noteType => $noteFields) {
+                      if (isset($itemProductNotes[$noteType])) {
+                        continue;
+                      }
+                      foreach ($noteFields as $noteField) {
+                        $itemProductNotes[$noteType][] = productSpecFieldCurrentValue($noteField, $extOptArr, $internalOptArr,
+                          (string) ($order['source_code'] ?? ''), $orderBuyerNote, $sourceMeta, (string) ($it['title'] ?? ''));
+                      }
+                    }
+                  }
+                  foreach ($itemProductNotes as $noteType => $noteValues) {
+                    if ($noteType === 'Scrub Note' && $storedProductScrubNote !== null) {
+                      continue;
+                    }
+                    foreach ($noteValues as $noteValue) {
+                      if ($noteType === 'Scrub Note' && $productionDescription !== '' && trim($noteValue) === $productionDescription) {
+                        continue;
+                      }
+                      orderDetailAddProductNote($productNotes, $noteType, $noteValue);
+                    }
                   }
                 }
 
@@ -7475,6 +7651,7 @@ ob_start();
                 // Pre všetky typy položiek: zobraz dáta ak existujú, inak prázdnu bunku.
                 ?>
                 <td class="text-center g-cat-td">
+                  <?php if (!$descriptionJob): ?>
                   <?php $hasCategoryDisplay = ($gCategoryBrand !== '' || $gCategoryModelYear !== '' || $gCategoryCode !== ''); ?>
                   <form class="order-item-category-info-form mb-0" data-order-id="<?= (int) $orderId ?>" data-item-id="<?= (int) $it['id'] ?>">
                     <input type="hidden" name="order_id" value="<?= (int) $orderId ?>">
@@ -7508,6 +7685,7 @@ ob_start();
                     <?php endif; ?>
                     <span class="small text-muted d-block mt-1 order-item-category-save-state" hidden></span>
                   </form>
+                  <?php endif; ?>
                 </td>
 
                 <td style="display:none;"></td>
@@ -7550,6 +7728,8 @@ ob_start();
                 $formattedOptions = jsonEncodeForModal($modalOptionsRaw);
                 $formattedOptions = prepareOptionsJsonForModal($conn, $formattedOptions);
                 $editableOptions = prepareEditableOptionsJsonForModal(jsonEncodeForModal($modalOptionsRaw));
+                $productNoteOptionKeys = array_values(array_filter(array_keys($modalOptionsRaw),
+                  static fn($key): bool => orderDetailProductNoteType((string) $key, $itemProductNoteTypesByKey) !== ''));
                 $optionLabels = jsonEncodeForModal(optionLabelMapForModal(
                   $conn,
                   $modalOptionsRaw,
@@ -7567,10 +7747,12 @@ ob_start();
                   <button type="button" class="btn btn-xs btn-outline-info btn-view-options"
                     data-item-id="<?= (int) $it['id'] ?>" data-options="<?= h($formattedOptions) ?>"
                     data-options-raw="<?= h($editableOptions) ?>"
+                    data-product-note-option-keys="<?= h(jsonEncodeForModal($productNoteOptionKeys)) ?>"
                     data-option-labels="<?= h($optionLabels) ?>"
                     data-can-edit-options="<?= ($ordersCanManage ? '1' : '0') ?>"
                     data-internal-options="<?= h($internalOptions) ?>"
                     data-detail-title="<?= h($isPatchItem ? 'Patch Detail' : 'Product Detail') ?>"
+                    data-description-job="<?= $descriptionJob ? '1' : '0' ?>"
                     data-source-code="<?= h((string) ($order['source_code'] ?? '')) ?>"
                     data-is-manual-item="<?= $isManualItem ? '1' : '0' ?>"
                     data-manual-reason="<?= h($manualItemReason) ?>"
@@ -7701,7 +7883,7 @@ ob_start();
                     if (
                       (
                         ($isGraphicsItem && in_array($fieldRole, ['grip', 'tr_swingarms'], true))
-                        || ($isSeatCoverItem && $fieldRole === 'waterproof_seams')
+                        || ($isSeatCoverItem && in_array($fieldRole, ['waterproof_seams', 'printed_ribs'], true))
                       )
                       && $fieldCurrentValue !== ''
                       && !in_array($fieldCurrentValue, ['select', 'select...'], true)
@@ -7795,6 +7977,36 @@ ob_start();
             <?php endforeach; ?>
           </tbody>
         </table>
+        <?php
+        orderDetailAddProductNote($productNotes, 'Buyer Note', $orderBuyerNote);
+        $generalProductNoteText = orderDetailProductNoteText($productNotes);
+        if ($generalProductNoteText !== '') {
+          $productNoteBlocks[] = $generalProductNoteText;
+        }
+        $productNoteText = implode("\n\n", $productNoteBlocks);
+        $productScrubNoteText = $storedProductScrubNote ?? implode("\n\n", array_column(
+          array_filter($productNotes, static fn(array $note): bool => isset($note['types']['Scrub Note'])), 'text'
+        ));
+        ?>
+        <div class="form-group mt-3" data-product-note data-order-id="<?= $orderId ?>"<?php if ($ordersCanManage): ?>
+          data-csrf-token="<?= h($_SESSION['orders_product_scrub_note_csrf']) ?>"
+          data-scrub-note-value="<?= h($productScrubNoteText) ?>"<?php endif; ?>>
+          <div class="d-flex align-items-center flex-wrap mb-2" style="gap:.5rem;">
+            <label for="order-product-note-<?= $orderId ?>" class="mb-0" data-product-note-label>Product Note</label>
+            <?php if ($ordersCanManage): ?>
+              <button type="button" class="btn btn-sm btn-outline-info" data-edit-scrub-note>Edit Scrub Note</button>
+              <div data-scrub-note-actions hidden>
+                <button type="button" class="btn btn-sm btn-success" data-save-scrub-note>Save Scrub Note</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-cancel-scrub-note>Cancel</button>
+              </div>
+            <?php endif; ?>
+          </div>
+          <textarea id="order-product-note-<?= $orderId ?>" class="form-control" rows="<?= max(3, min(10, substr_count($productNoteText, "\n") + 1)) ?>"
+            data-product-note-text readonly placeholder="No product notes."><?= h($productNoteText) ?></textarea>
+          <?php if ($ordersCanManage): ?>
+            <div class="small mt-1" data-scrub-note-feedback role="status" aria-live="polite" hidden></div>
+          <?php endif; ?>
+        </div>
         <?php if ($ordersCanManage): ?>
           <h6 class="text-muted mb-2 mt-3">Items</h6>
           <?php
@@ -7861,7 +8073,7 @@ ob_start();
                   <select name="graphics_subcategory" class="form-control form-control-sm custom-graphics-subcategory-select manual-graphics-subcategory-select">
                     <option value="">Graphics Kit</option>
                     <?php foreach ($manualGraphicsSubcategoryLabels as $manualSubcatCode => $manualSubcatLabel): ?>
-                      <option value="<?= h((string) $manualSubcatCode) ?>"><?= h((string) $manualSubcatLabel) ?></option>
+                      <option value="<?= h((string) $manualSubcatCode) ?>" <?= isset(GRAPHICS_DESCRIPTION_SUBCATEGORIES[$manualSubcatCode]) ? 'data-description-job' : '' ?>><?= h((string) $manualSubcatLabel) ?></option>
                     <?php endforeach; ?>
                   </select>
                 </div>
@@ -7907,6 +8119,7 @@ ob_start();
                           <input type="number" step="0.01" name="unit_price" class="form-control form-control-sm manual-item-unit-price" value="0">
                         </td>
                         <td style="min-width:220px;">
+                          <div data-bike-category-picker>
                           <input type="hidden" name="category_info" value="<?= h($manualCategoryDefaultInfo) ?>">
                           <input type="hidden" name="category_brand" value="<?= h($manualCategoryDefaults['category_brand'] ?? '') ?>">
                           <input type="hidden" name="category_model" value="<?= h($manualCategoryDefaults['category_model'] ?? '') ?>">
@@ -7916,6 +8129,7 @@ ob_start();
                             <span class="custom-category-info-text"><?= h($manualCategoryDefaultInfo !== '' ? $manualCategoryDefaultInfo : 'Select Brand / Model / Year / Model Code') ?></span>
                             <i class="fas fa-chevron-right" aria-hidden="true"></i>
                           </button>
+                          </div>
                         </td>
                         <td class="text-center" style="width:76px;">
                           <button type="button" class="btn btn-sm btn-outline-info custom-builder-link-btn" disabled><i class="fas fa-external-link-alt"></i></button>
@@ -7951,28 +8165,15 @@ ob_start();
                         }
                         ?>
                         <?php foreach ($manualSubcatScopes as $manualSubcatScope): ?>
-                          <?php
-                          $manualDefinitions = manualItemFieldDefinitions($conn, $manualDefinitionType, (string) $manualSubcatScope);
-                          $manualMainFields = [];
-                          $manualTextFields = [];
-                          foreach ($manualDefinitions as $manualDefinition) {
-                            $manualSourceKey = trim((string) ($manualDefinition['source_key'] ?? ''));
-                            $manualFieldType = trim((string) ($manualDefinition['field_type'] ?? 'dropdown'));
-                            if (in_array($manualSourceKey, ['note', 'my-item-note', 'buyer-note'], true)) {
-                              $manualTextFields[] = $manualDefinition;
-                            } else {
-                              $manualMainFields[] = $manualDefinition;
-                            }
-                          }
-                          ?>
+                          <?php $manualDefinitions = manualItemFieldDefinitions($conn, $manualDefinitionType, (string) $manualSubcatScope); ?>
 
-                          <?php if (!empty($manualMainFields)): ?>
+                          <?php if ($manualDefinitions): ?>
                             <tr class="g-item-options-row custom-item-spec-group manual-item-spec-group manual-item-main-spec-row" data-builder-row data-department="<?= h($manualDepartmentCode) ?>" data-subcategory="<?= h((string) $manualSubcatScope) ?>" hidden>
                               <td colspan="99">
                                 <div class="g-options-bar">
-                                  <?php foreach ($manualMainFields as $manualDefinition): ?>
+                                  <?php foreach ($manualDefinitions as $manualDefinition): ?>
                                     <label class="product-spec-label">
-                                      <span class="product-spec-label-title"><?= h(manualItemBuilderSpecLabel($manualDepartmentCode, $manualDefinition)) ?></span>
+                                      <span class="product-spec-label-title"><?= h($manualDefinition['label']) ?></span>
                                       <?= manualItemRenderSpecFieldInput($conn, $manualDefinition) ?>
                                     </label>
                                   <?php endforeach; ?>
@@ -7981,17 +8182,10 @@ ob_start();
                             </tr>
                           <?php endif; ?>
 
-                          <?php if (!empty($manualTextFields)): ?>
-                            <tr class="g-item-options-row custom-item-spec-group manual-item-spec-group manual-item-note-spec-row" data-builder-row data-department="<?= h($manualDepartmentCode) ?>" data-subcategory="<?= h((string) $manualSubcatScope) ?>" hidden>
+                          <?php if (isset(GRAPHICS_DESCRIPTION_SUBCATEGORIES[$manualSubcatScope])): ?>
+                            <tr class="g-item-options-row custom-item-spec-group manual-item-spec-group" data-builder-row data-department="<?= h($manualDepartmentCode) ?>" data-subcategory="<?= h((string) $manualSubcatScope) ?>" hidden>
                               <td colspan="99">
-                                <div class="g-options-bar">
-                                  <?php foreach ($manualTextFields as $manualDefinition): ?>
-                                    <label class="product-spec-label">
-                                      <span class="product-spec-label-title"><?= h(manualItemBuilderSpecLabel($manualDepartmentCode, $manualDefinition)) ?></span>
-                                      <?= manualItemRenderSpecFieldInput($conn, $manualDefinition) ?>
-                                    </label>
-                                  <?php endforeach; ?>
-                                </div>
+                                <?= renderProductSpecProductionDescription() ?>
                               </td>
                             </tr>
                           <?php endif; ?>
@@ -8061,7 +8255,7 @@ ob_start();
             data-default-expanded="<?php echo $productionNotePanelDefaultExpanded ? '1' : '0'; ?>"
             class="custom-orders-panel custom-collapsible-panel order-production-notes-panel<?php echo $productionNotePanelDefaultExpanded ? ' is-expanded' : ''; ?>">
             <button type="button" class="custom-collapsible-toggle" data-custom-collapsible-toggle aria-expanded="<?php echo $productionNotePanelDefaultExpanded ? 'true' : 'false'; ?>">
-              <span class="custom-collapsible-toggle-title"><i class="fas fa-comment-alt" aria-hidden="true"></i>Production Notes</span>
+              <span class="custom-collapsible-toggle-title"><i class="fas fa-comment-alt" aria-hidden="true"></i>Custom Notes</span>
               <span class="custom-collapsible-toggle-meta">
                 <span class="badge badge-info"><?php echo (int) $appendOnlyNotesMessageCount; ?></span>
                 <span>messages</span>
@@ -8196,6 +8390,31 @@ ob_start();
 </div>
 
 <script>
+  if (typeof updateOrderQuickItemCount === 'function') {
+    updateOrderQuickItemCount(<?= $orderId ?>, <?= $quickItemCount ?>);
+  }
+
+  (function () {
+    var $toggle = $('#order-header-toggle-<?= $orderId ?>');
+    var $card = $toggle.closest('.order-detail-card');
+    var $row = $card.closest('.order-detail-row');
+
+    function setExpanded(expanded) {
+      $card.attr('data-order-header-expanded', String(expanded));
+      $toggle.attr('aria-expanded', String(expanded));
+    }
+
+    // Keep a manual toggle when an action replaces the detail HTML.
+    var currentState = $row.data('orderHeaderExpanded');
+    if (typeof currentState === 'boolean') setExpanded(currentState);
+
+    $toggle.off('click.orderHeader').on('click.orderHeader', function () {
+      var expanded = $toggle.attr('aria-expanded') !== 'true';
+      $row.data('orderHeaderExpanded', expanded);
+      setExpanded(expanded);
+    });
+  })();
+
   (function () {
     function initializeOrderCustomCollapsiblePanels(root) {
       root.querySelectorAll('[data-order-production-notes-panel], [data-order-production-payments-panel]').forEach(function (panel) {
@@ -8565,8 +8784,8 @@ ob_start();
       applyProductSpecAttentionState($select, '.print-setting-field-swingarms');
     }
 
-    function applyWaterproofSeamsState($select) {
-      applyProductSpecAttentionState($select, '.print-setting-field-waterproof-seams', 'item-type-S');
+    function applySeatSpecAttentionState($select) {
+      applyProductSpecAttentionState($select, '.print-setting-field-seat-attention', 'item-type-S');
     }
 
     $(document).on('input.printSettings', '.print-ac-input', function () {
@@ -8626,8 +8845,8 @@ ob_start();
       if ($field.is('.item-print-tr-swingarms')) {
         applySwingarmsState($field);
       }
-      if ($field.is('.item-print-waterproof-seams')) {
-        applyWaterproofSeamsState($field);
+      if ($field.is('.item-print-seat-attention')) {
+        applySeatSpecAttentionState($field);
       }
       savePrintSettings($tr, itemId, orderId);
     });
@@ -8661,8 +8880,8 @@ ob_start();
       applySwingarmsState($(this));
     });
 
-    $('.item-print-waterproof-seams').each(function () {
-      applyWaterproofSeamsState($(this));
+    $('.item-print-seat-attention').each(function () {
+      applySeatSpecAttentionState($(this));
     });
 
     // ── Modal: show Printing Settings block ─────────────────────────────────
@@ -8721,13 +8940,14 @@ ob_start();
 
     var orderPhotoLightboxItems = [];
     var orderPhotoLightboxIndex = 0;
+    var orderPhotoLightboxTrigger = null;
 
     function ensureLightbox() {
       var $box = $('#orderPhotoLightbox');
       if ($box.length) return $box;
 
       $box = $('<div id="orderPhotoLightbox" class="order-photo-lightbox">' +
-        '<button type="button" class="btn btn-sm btn-light order-photo-lightbox-close">×</button>' +
+        '<button type="button" class="btn btn-sm btn-light order-photo-lightbox-close" aria-label="Close photo gallery">×</button>' +
         '<button type="button" class="order-photo-lightbox-nav order-photo-lightbox-prev" title="Previous">‹</button>' +
         '<button type="button" class="order-photo-lightbox-nav order-photo-lightbox-next" title="Next">›</button>' +
         '<img src="" alt="Order photo">' +
@@ -8862,11 +9082,14 @@ ob_start();
       }, 90);
     }
 
-    function openLightbox($thumb) {
+    function openLightbox($thumb, trigger) {
+      if (!$thumb.length) return;
       collectLightboxItems($thumb);
+      orderPhotoLightboxTrigger = trigger;
 
       var $box = ensureLightbox();
       $box.addClass('is-open');
+      if (trigger) $box.find('.order-photo-lightbox-close').trigger('focus');
 
       window.requestAnimationFrame(function () {
         showLightboxPhoto(orderPhotoLightboxIndex);
@@ -8875,9 +9098,13 @@ ob_start();
 
     function closeLightbox() {
       var $box = $('#orderPhotoLightbox');
-      if (!$box.length) return;
+      if (!$box.hasClass('is-open')) return;
 
       $box.removeClass('is-open');
+      if (orderPhotoLightboxTrigger && orderPhotoLightboxTrigger.isConnected) {
+        orderPhotoLightboxTrigger.focus();
+      }
+      orderPhotoLightboxTrigger = null;
       window.setTimeout(function () {
         if (!$box.hasClass('is-open')) {
           $box.find('img').attr('src', '').removeAttr('style');
@@ -8912,6 +9139,10 @@ ob_start();
 
     $(document).on('click.orderPhotos', '.order-photo-thumb', function () {
       openLightbox($(this));
+    });
+
+    $(document).on('click.orderPhotos', '.order-header-gallery', function () {
+      openLightbox($(this).closest('.order-detail-card').find('.order-photo-thumb').first(), this);
     });
 
     $(document).on('click.orderPhotos', '.order-photo-lightbox-prev', function (e) {
@@ -8963,7 +9194,10 @@ ob_start();
         }
 
         $btn.closest('.order-photo-thumb-wrap').remove();
-        if (!$card.find('.order-photo-thumb-wrap').length) {
+        var photoCount = $card.find('.order-photo-thumb').length;
+        var $gallery = $card.closest('.order-detail-card').find('.order-header-gallery');
+        $gallery.prop('hidden', photoCount === 0).find('.order-header-photo-count').text(photoCount);
+        if (photoCount === 0) {
           $card.find('.order-photo-thumb-grid').html('<div class="text-muted small order-photo-empty">No photos yet.</div>');
         }
       }, 'json').fail(function (xhr) {

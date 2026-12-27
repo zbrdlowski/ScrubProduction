@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__ . '/helpers.php';
+require_once __DIR__ . '/../../includes/orders_product_scrub_note.php';
 
 function pb_transfers_ready(PDO $pdo): bool
 {
@@ -86,7 +87,7 @@ function pb_transfer_snapshot(array $item, array $definitions): array
     $parts = array_map('trim',explode('|',$categoryInfo));
     foreach (array_keys($category) as $i=>$key) if ($category[$key] === '') $category[$key] = $parts[$i] ?? '';
     return ['category'=>$category,'category_text'=>$categoryInfo ?: implode(' · ',array_filter($category)),
-        'component_notes'=>pb_transfer_value($internal,['_graphics_my_item_note']) ?: pb_transfer_value($ext,['my-item-note','scrub-note']),
+        'component_notes'=>ordersItemScrubNoteOverride($ext) ?? (pb_transfer_value($internal,['_graphics_my_item_note']) ?: pb_transfer_value($ext,['my-item-note','scrub-note'])),
         'options'=>$options,'fields'=>$fields,'source_url'=>pb_transfer_value($item,['product_url']),
         'design_name'=>pb_transfer_value($ext,['graphics_design','design_name','design']),
         'version_name'=>pb_transfer_value($ext,['graphics_version','design_version','version']),

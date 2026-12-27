@@ -40,10 +40,76 @@
   box-shadow: 0 0 0 .1rem rgba(23,162,184,.25);
 }
 
-.employee-switch-grid {
+.employee-switch-layout {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  container: employee-switches / inline-size;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  align-items: start;
   gap: 10px;
+}
+
+.employee-switch-grid,
+.employee-preferences-stack {
+  display: grid;
+  gap: 10px;
+}
+
+.employee-switch-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+}
+
+.employee-preferences-stack fieldset {
+  min-width: 0;
+}
+
+.employee-preference-title {
+  margin-bottom: 6px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+@container employee-switches (min-width: 800px) {
+  .employee-switch-grid,
+  .employee-preferences-stack {
+    align-self: stretch;
+    grid-auto-rows: 1fr;
+  }
+
+  .employee-switch-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.employee-preference-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.employee-edit-form .employee-preference-options label {
+  margin: 0;
+  padding: 5px 3px;
+  border: 1px solid rgba(255,255,255,.18);
+  border-radius: 6px;
+  text-align: center;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.employee-preference-options input:checked + label {
+  background: rgba(23,162,184,.24);
+  border-color: #17a2b8;
+  color: #fff;
+}
+
+.employee-preference-options input:focus-visible + label {
+  outline: 2px solid #80d5e5;
+  outline-offset: 2px;
+}
+
+.employee-preference-options input:disabled + label {
+  opacity: .65;
+  cursor: default;
 }
 
 .employee-switch-card {
@@ -161,6 +227,10 @@
 .employee-summary-item.is-planned .employee-summary-icon { background: rgba(111,66,193,.22); color: #a98eda; }
 
 @media (max-width: 575.98px) {
+  .employee-switch-layout {
+    grid-template-columns: 1fr;
+  }
+
   .employee-summary-grid {
     grid-template-columns: 1fr;
   }
@@ -223,6 +293,32 @@
     $input_readonly = $is_moderator ? 'readonly' : '';
     $select_disabled = $is_moderator ? 'disabled' : '';
     $permission_select_disabled = $legacy_permission_locked ? 'disabled' : '';
+
+    require_once __DIR__ . '/employee_language.php';
+    require_once __DIR__ . '/order_display_preferences.php';
+    $targetEmployeeId = filter_var($_GET['user-id'] ?? null, FILTER_VALIDATE_INT);
+    if ($targetEmployeeId <= 0) {
+      echo '<div class="alert alert-danger">Employee not found.</div>';
+      return;
+    }
+    $employeeStmt = $conn->prepare('SELECT employees.*, employees.id AS empid, position.description, schedules.time_in, schedules.time_out
+      FROM employees
+      LEFT JOIN position ON position.id = employees.position_id
+      LEFT JOIN schedules ON schedules.id = employees.schedule_id
+      WHERE employees.id = ? LIMIT 1');
+    $employeeStmt->bind_param('i', $targetEmployeeId);
+    $employeeStmt->execute();
+    $targetEmployee = $employeeStmt->get_result()->fetch_assoc();
+    $employeeStmt->close();
+    if (!$targetEmployee) {
+      echo '<div class="alert alert-danger">Employee not found.</div>';
+      return;
+    }
+    $targetLanguage = employeeLanguageCode($targetEmployee['lang'] ?? null);
+    $targetHeaderExpanded = orderHeaderExpandedByDefault($conn, $targetEmployeeId);
+    if ($is_admin_plus && empty($_SESSION['employee_preferences_csrf'])) {
+      $_SESSION['employee_preferences_csrf'] = bin2hex(random_bytes(32));
+    }
     ?>
 
     <div class="row align-items-stretch">
@@ -233,15 +329,8 @@
           <div class="card-body box-profile d-flex flex-column">
 
             <div class="text-center">
-              <? 
-              $usersql = "SELECT *, employees.id as empid 
-                          FROM employees 
-                          LEFT JOIN position ON position.id=employees.position_id 
-                          LEFT JOIN schedules ON schedules.id=employees.schedule_id 
-                          WHERE employees.id = '".$_GET['user-id']."'";
-              $query = $conn->query($usersql);
-
-              while($row = $query->fetch_array()){
+              <?php
+                $row = $targetEmployee;
                 $genderKey = strtolower(trim($row['gender'] ?? ''));
                 $defaultPhoto = ($genderKey === 'female') ? 'images/female.png' : 'images/male.png';
                 $photoFile = basename(trim($row['photo'] ?? ''));
@@ -289,7 +378,6 @@
                 $user_attendance_enabled = (int)($row['attendance_enabled'] ?? 1);
                 $user_holiday_planner_enabled = (int)($row['holiday_planner_enabled'] ?? 0);
                 $user_personal_orders = (int)($row['personal_orders'] ?? 0);
-              }
               ?>
             </div>
 
@@ -327,6 +415,9 @@
             <form action="scripts/employee_update.php" method="POST" class="employee-edit-form p-4 rounded h-100">
               <input type="hidden" id="empid" name="empid" value="<? echo $empid; ?>">
               <input type="hidden" name="return_to" value="<?php echo htmlspecialchars($_GET['return_to'] ?? '', ENT_QUOTES, 'UTF-8'); ?>">
+              <?php if ($is_admin_plus): ?>
+                <input type="hidden" name="preferences_csrf_token" value="<?= htmlspecialchars($_SESSION['employee_preferences_csrf'], ENT_QUOTES, 'UTF-8') ?>">
+              <?php endif; ?>
 
               <h4 class="mb-4">
   <i class="fas fa-user-edit mr-2 text-info"></i>Edit Profile
@@ -628,6 +719,7 @@
         <i class="fas fa-toggle-on mr-1"></i> System switches
       </div>
 
+      <div class="employee-switch-layout">
       <div class="employee-switch-grid">
 
         <div class="employee-switch-card">
@@ -732,6 +824,29 @@
           <?php endif; ?>
         </div>
 
+      </div>
+      <div class="employee-preferences-stack">
+        <fieldset class="employee-switch-card" aria-labelledby="employee-language-heading" <?= $is_admin_plus ? '' : 'disabled' ?>>
+          <div class="employee-preference-title" id="employee-language-heading">Language</div>
+          <div class="employee-preference-options">
+            <?php foreach (EMPLOYEE_LANGUAGES as $language => $htmlLanguage): ?>
+              <input type="radio" class="sr-only" name="lang" id="edit_lang_<?= $language ?>" value="<?= $language ?>"
+                <?= $targetLanguage === $language ? 'checked' : '' ?>>
+              <label for="edit_lang_<?= $language ?>" lang="<?= $htmlLanguage ?>"><?= $language ?></label>
+            <?php endforeach; ?>
+          </div>
+        </fieldset>
+        <fieldset class="employee-switch-card" aria-labelledby="employee-order-display-heading" aria-describedby="edit-order-display-help" <?= $is_admin_plus ? '' : 'disabled' ?>>
+          <div class="employee-preference-title" id="employee-order-display-heading">Order Display</div>
+          <div class="employee-preference-options">
+            <input type="radio" class="sr-only" name="header_expanded" id="edit_header_collapsed" value="0" <?= !$targetHeaderExpanded ? 'checked' : '' ?>>
+            <label for="edit_header_collapsed">Collapsed</label>
+            <input type="radio" class="sr-only" name="header_expanded" id="edit_header_expanded" value="1" <?= $targetHeaderExpanded ? 'checked' : '' ?>>
+            <label for="edit_header_expanded">Expanded</label>
+          </div>
+          <small id="edit-order-display-help">Header when opening order details.</small>
+        </fieldset>
+      </div>
       </div>
     </div>
 

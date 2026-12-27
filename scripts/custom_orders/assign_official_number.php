@@ -18,11 +18,8 @@ try {
   $prefix = (string) $parsedOfficialNumber['prefix'];
   $requestedSequenceValue = (int) $parsedOfficialNumber['sequence_value'];
   $requestedSuffix = (string) $parsedOfficialNumber['suffix'];
-  $order = customOrdersGetOrder($conn, $orderId);
-  if ($order && customOrdersIsExported($order)) {
-    throw new RuntimeException('Official number cannot be changed after export to Production.');
-  }
-  $number = customOrdersAssignOfficialNumber($conn, $orderId, $prefix, $userId, $requestedSequenceValue, $requestedSuffix);
+  $complexityLevel = customOrdersComplexityLevel($_POST['number_complexity_level'] ?? null);
+  $number = customOrdersAssignOfficialNumber($conn, $orderId, $prefix, $userId, $requestedSequenceValue, $requestedSuffix, $complexityLevel);
   customOrdersFlash('success', 'Official number assigned: ' . $number);
 } catch (Throwable $e) {
   customOrdersFlash('danger', $e->getMessage());

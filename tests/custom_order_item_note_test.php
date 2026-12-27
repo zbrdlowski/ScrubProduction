@@ -46,7 +46,7 @@ $pdo->exec("INSERT INTO auth_employee_overrides(employee_id,permission_id,effect
 if ($case !== 'no_work') $pdo->exec("INSERT INTO auth_employee_overrides(employee_id,permission_id,effect) VALUES (999001,2,'allow')");
 require_once dirname(__DIR__) . '/includes/auth.php';
 $_SESSION = ['user_id' => 999001, 'permission' => in_array($case, ['manager','ui_manager'], true) ? 900 : 100,
-  'custom_order_item_note_csrf' => 'fixture-csrf-token'];
+  'dpt' => 2, 'custom_order_item_note_csrf' => 'fixture-csrf-token'];
 $conn->query("INSERT INTO custom_orders (id,internal_code,official_order_number,status,owner_employee_id,customer_name,
   shipping_name,shipping_street,shipping_city,shipping_zip,shipping_country,shipping_email,currency)
   VALUES (123,'CO-NOTE','SO-NOTE','LEAD',999002,'Fixture','Fixture','Test 1','Test','12345','SK','note@example.test','EUR'),
@@ -84,10 +84,10 @@ if (strpos($case, 'ui_') === 0) {
   $source = str_replace('customOrdersEnsureSchema($conn);', '', file_get_contents($file));
   $source = str_replace('__DIR__', var_export(dirname($file), true), $source);
   ob_start(); eval(substr($source, 5)); $html = ob_get_clean();
-  if ($case === 'ui_assigned') {
-    $assert(strpos($html, 'action="scripts/custom_orders/save_item_note.php"') !== false, 'Assigned worker needs note action');
-    $assert(strpos($html, 'name="scrub_note"') !== false, 'Assigned worker needs note input');
-  } else $assert(strpos($html, 'name="scrub_note"') === false, 'Do not grant note-only controls to other states');
+  foreach (['scrub_note', 'spec_graphics_my_item_note', 'spec_graphics_buyer_note'] as $name) {
+    $assert(strpos($html, 'name="' . $name . '"') === false, 'Legacy item note controls should be absent');
+  }
+  $assert(strpos($html, 'action="scripts/custom_orders/save_item_note.php"') === false, 'The note-only form should be absent');
   $target = dirname(__DIR__) . '/.cache/custom-order-item-note';
   if (!is_dir($target)) mkdir($target, 0777, true);
   $assets = '<base href="http://localhost/darkscrub/"><link rel="stylesheet" href="dist/css/adminlte.min.css"><script src="plugins/jquery/jquery.min.js"></script><script src="plugins/bootstrap/js/bootstrap.bundle.min.js"></script>';

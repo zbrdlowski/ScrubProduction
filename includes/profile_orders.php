@@ -3,6 +3,9 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/conn.php';
 require_once __DIR__ . '/orders_status_helpers.php';
+require_once __DIR__ . '/profile_i18n.php';
+
+$profileOrdersText = $profileText ?? profileTranslator('ENG');
 
 $dpt = (int) ($_SESSION['dpt'] ?? 0);
 $userId = (int) ($_SESSION['user_id'] ?? 0);
@@ -23,7 +26,7 @@ if ($personalOrdersEnabled !== 1) {
 }
 
 if ($personalOrdersEnabled !== 1) {
-    echo '<div class="alert alert-warning">Profile Orders are not enabled for this user.</div>';
+    echo '<div class="alert alert-warning">' . $profileOrdersText('Profile Orders are not enabled for this user.') . '</div>';
     return;
 }
 
@@ -142,17 +145,17 @@ $stmt->execute();
 $res = $stmt->get_result();
 ?>
 <?php
-function profileRoleBadge(string $role): string
+function profileRoleBadge(string $role, Closure $translate): string
 {
     $role = strtoupper($role);
 
     if ($role === 'ITEM_WORKER') {
-        return '<span class="badge badge-success">Item</span>';
+        return '<span class="badge badge-success">' . $translate('Item') . '</span>';
     }
 
     return strpos($role, 'PRIMARY_') === 0
-        ? '<span class="badge badge-info">Mine</span>'
-        : '<span class="badge badge-secondary">Collab</span>';
+        ? '<span class="badge badge-info">' . $translate('Mine') . '</span>'
+        : '<span class="badge badge-secondary">' . $translate('Collab') . '</span>';
 }
 ?>
 
@@ -252,15 +255,15 @@ function profileRoleBadge(string $role): string
 <table class="table table-bordered table-hover table-sm profile-orders-table">
     <thead>
         <tr>
-            <th width="7%">Date</th>
-            <th width="7%">Source</th>
-            <th width="6%">Country</th>
-            <th width="12%">Order</th>
-            <th>Customer</th>
-            <th class="text-center" width="12%">Semafor</th>
-            <th class="text-center" width="12%">Status</th>
-            <th width="8%">Role</th>
-            <th width="12%">Assigned</th>
+            <th width="7%"><?= $profileOrdersText('Date') ?></th>
+            <th width="7%"><?= $profileOrdersText('Source') ?></th>
+            <th width="6%"><?= $profileOrdersText('Country') ?></th>
+            <th width="12%"><?= $profileOrdersText('Order') ?></th>
+            <th><?= $profileOrdersText('Customer') ?></th>
+            <th class="text-center" width="12%"><?= isset($profileText) ? $profileOrdersText('Department progress') : 'Semafor' ?></th>
+            <th class="text-center" width="12%"><?= $profileOrdersText('Status') ?></th>
+            <th width="8%"><?= $profileOrdersText('Role') ?></th>
+            <th width="12%"><?= $profileOrdersText('Assigned') ?></th>
             <th width="7%"></th>
         </tr>
     </thead>
@@ -344,7 +347,7 @@ function profileRoleBadge(string $role): string
                 <td>
                     <b><?= htmlspecialchars((string)($row['order_number'] ?? $row['external_order_id'] ?? '')) ?></b>
                     <?php if (!empty($row['external_order_id']) && $row['external_order_id'] !== $row['order_number']): ?>
-                        <br><small class="text-muted">Ext: <?= htmlspecialchars((string)$row['external_order_id']) ?></small>
+                        <br><small class="text-muted"><?= $profileOrdersText('External') ?>: <?= htmlspecialchars((string)$row['external_order_id']) ?></small>
                     <?php endif; ?>
                 </td>
 
@@ -364,14 +367,14 @@ function profileRoleBadge(string $role): string
                         ?>
                         <span class="badge <?= $badge ?> mr-1"
                               style="font-size:1rem; padding:.5em .7em;"
-                              title="<?= htmlspecialchars($type . ' ' . $state) ?>">
+                              title="<?= htmlspecialchars($type . ' ' . (isset($profileText) ? $profileOrdersText(ucfirst(strtolower($state))) : $state)) ?>">
                             <?= htmlspecialchars($type) ?>
                         </span>
                     <?php endforeach; ?>
                 </td>
 
                 <?php
-                $statusLabel = ordersGetStatusLabel($conn, 'order', $statusUpper);
+                $statusLabel = $profileOrdersText(ordersGetStatusLabel($conn, 'order', $statusUpper));
                 $statusColor = ordersGetStatusColor($conn, 'order', $statusUpper) ?: '#6c757d';
                 $statusStyle = 'background-color:' . htmlspecialchars($statusColor, ENT_QUOTES, 'UTF-8') . ';'
                     . 'border-color:' . htmlspecialchars($statusColor, ENT_QUOTES, 'UTF-8') . ';'
@@ -385,13 +388,13 @@ function profileRoleBadge(string $role): string
                         <?= htmlspecialchars($statusLabel ?: '-') ?>
                     </button>
                     <?php if ((int)($row['status_override'] ?? 0) === 1): ?>
-                        <span class="badge badge-warning ml-1" title="Item changes are saved, but the overall order status is locked">
-                            <i class="fas fa-lock mr-1"></i>Workflow paused
+                        <span class="badge badge-warning ml-1" title="<?= $profileOrdersText('Item changes are saved, but the overall order status is locked') ?>">
+                            <i class="fas fa-lock mr-1"></i><?= $profileOrdersText('Workflow paused') ?>
                         </span>
                     <?php endif; ?>
                 </td>
 
-                <td><?= profileRoleBadge((string)$row['role']) ?></td>
+                <td><?= profileRoleBadge((string)$row['role'], $profileOrdersText) ?></td>
 
                 <td class="text-center">
                     <div class="profile-assigned-users">
@@ -453,7 +456,7 @@ function profileRoleBadge(string $role): string
                     <button type="button"
                             class="btn btn-info btn-xs btn-profile-order-detail"
                             data-order-id="<?= $orderId ?>">
-                        Open
+                        <?= $profileOrdersText('Open') ?>
                     </button>
                 </td>
             </tr>
@@ -470,10 +473,10 @@ function profileRoleBadge(string $role): string
 
       <div class="modal-header border-secondary">
         <h5 class="modal-title">
-          <i class="fas fa-list-alt mr-1"></i> Product Options
+          <i class="fas fa-list-alt mr-1"></i> <?= $profileOrdersText('Product Options') ?>
         </h5>
 
-        <button type="button" class="close text-light" data-dismiss="modal" data-bs-dismiss="modal" aria-label="Close">
+        <button type="button" class="close text-light" data-dismiss="modal" data-bs-dismiss="modal" aria-label="<?= $profileOrdersText('Close') ?>">
           <span aria-hidden="true">&times;</span>
         </button>
       </div>
@@ -483,7 +486,7 @@ function profileRoleBadge(string $role): string
         <div class="mb-3">
           <div class="d-flex justify-content-between align-items-center mb-2">
             <h6 class="text-muted mb-0">
-              <i class="fas fa-download mr-1"></i> Imported Product Options
+              <i class="fas fa-download mr-1"></i> <?= $profileOrdersText('Imported Product Options') ?>
             </h6>
           </div>
 
@@ -496,11 +499,11 @@ function profileRoleBadge(string $role): string
           <div class="d-flex justify-content-between align-items-center mb-2">
 
             <h6 class="text-muted mb-0">
-              <i class="fas fa-tools mr-1"></i> Internal Production Blocks
+              <i class="fas fa-tools mr-1"></i> <?= $profileOrdersText('Internal Production Blocks') ?>
             </h6>
             <?php if ((int) ($_SESSION['permission'] ?? 0) >= 300): ?>
               <button type="button" class="btn btn-sm btn-outline-warning" id="btnEditInternalOptions">
-                <i class="fas fa-edit mr-1"></i> Edit internal
+                <i class="fas fa-edit mr-1"></i> <?= $profileOrdersText('Edit internal') ?>
               </button>
             <?php endif; ?>
           </div>
@@ -510,10 +513,10 @@ function profileRoleBadge(string $role): string
           <div id="internalOptionsEditBox" style="display:none;">
 
             <div class="d-flex justify-content-between align-items-center mb-2">
-              <small class="text-muted">Add production information as blocks and fields.</small>
+              <small class="text-muted"><?= $profileOrdersText('Add production information as blocks and fields.') ?></small>
 
               <button type="button" class="btn btn-sm btn-outline-info" id="btnAddInternalBlock">
-                <i class="fas fa-plus mr-1"></i> Add block
+                <i class="fas fa-plus mr-1"></i> <?= $profileOrdersText('Add block') ?>
               </button>
             </div>
 
@@ -525,7 +528,7 @@ function profileRoleBadge(string $role): string
 
             <div class="d-flex justify-content-end mt-2">
               <button type="button" class="btn btn-sm btn-success" id="btnSaveInternalOptions">
-                <i class="fas fa-save mr-1"></i> Save internal blocks
+                <i class="fas fa-save mr-1"></i> <?= $profileOrdersText('Save internal blocks') ?>
               </button>
             </div>
 
@@ -536,7 +539,7 @@ function profileRoleBadge(string $role): string
 
       <div class="modal-footer border-secondary">
         <button type="button" class="btn btn-secondary btn-sm" data-dismiss="modal" data-bs-dismiss="modal">
-          Close
+          <?= $profileOrdersText('Close') ?>
         </button>
       </div>
 
@@ -579,7 +582,7 @@ function openProfileOrderDetail(orderId) {
   $row.addClass('order-row-open');
   $detailRow.show();
   // Nastavíme spinner — ale $cell budeme hľadať znova v callbacku (nie cez closure)
-  $detailRow.find('td').first().html('<div class="p-3 text-muted"><i class="fas fa-spinner fa-spin"></i> Loading...</div>');
+  $detailRow.find('td').first().empty().append($('<div class="p-3 text-muted"><i class="fas fa-spinner fa-spin"></i> </div>').append(document.createTextNode(<?= json_encode($profileOrdersText('Loading…')) ?>)));
 
   $.ajax({
     url: 'scripts/orders/get_order_detail.php',
@@ -591,7 +594,7 @@ function openProfileOrderDetail(orderId) {
       const $freshDetailRow = $('.profile-order-detail-row[data-detail-for="' + orderId + '"]');
 
       if (!resp || !resp.ok) {
-        $freshDetailRow.find('td').first().html('<div class="alert alert-danger m-3">' + ((resp && resp.error) ? resp.error : 'Detail load failed') + '</div>');
+        showProfileOrderDetailError($freshDetailRow);
         return;
       }
 
@@ -599,9 +602,13 @@ function openProfileOrderDetail(orderId) {
     },
     error: function () {
       const $freshDetailRow = $('.profile-order-detail-row[data-detail-for="' + orderId + '"]');
-      $freshDetailRow.find('td').first().html('<div class="alert alert-danger m-3">Detail load failed.</div>');
+      showProfileOrderDetailError($freshDetailRow);
     }
   });
+}
+function showProfileOrderDetailError($row) {
+  const message = <?= json_encode($profileOrdersText('Could not load the order details.')) ?>;
+  $row.find('td').first().empty().append($('<div class="alert alert-danger m-3"></div>').text(message));
 }
 window.refreshProfileOrdersList = function (reopenOrderId) {
   $('#profileOrdersContainer').load(

@@ -43,11 +43,15 @@ if (customOrdersIsExported($orderRow)) {
   $finish(false, customOrdersExportLockMessage(), $itemId);
 }
 $itemWorkflowStatusEnabled = false;
+$customOrdersCanManage = auth_can('custom_orders.manage');
 
 $type = strtoupper(trim((string) ($_POST['item_type_code'] ?? 'G')));
 $allowedTypes = array_keys(customOrdersAllowedItemTypes());
 if (!in_array($type, $allowedTypes, true)) {
   $type = 'G';
+}
+if (!$customOrdersCanManage && ($itemId <= 0 || $type !== 'G')) {
+  $finish(false, 'You can only edit existing graphics items on your assigned custom orders.', $itemId);
 }
 
 $title = trim((string) ($_POST['title'] ?? ''));
@@ -82,69 +86,89 @@ $requestedItemStatus = $itemWorkflowStatusEnabled ? (string) ($_POST['item_statu
 $itemStatus = customOrdersResolveItemStatus($conn, $statusItem, $requestedItemStatus);
 
 if ($itemId > 0) {
-  $existingItem = null;
-  $stmt = $conn->prepare('SELECT * FROM custom_order_items WHERE id = ? AND custom_order_id = ? LIMIT 1');
-  $stmt->bind_param('ii', $itemId, $orderId);
-  $stmt->execute();
-  $existingItem = $stmt->get_result()->fetch_assoc() ?: null;
-  $stmt->close();
-  if (!$existingItem) {
-    $finish(false, 'Custom item not found.', $itemId);
-  }
-  if (!$itemWorkflowStatusEnabled) {
-    $itemStatus = trim((string) ($existingItem['status'] ?? ''));
-    if ($itemStatus === '') {
-      $itemStatus = customOrdersResolveItemStatus($conn, $statusItem, '');
+  try {
+    $conn->begin_transaction();
+    $lockedOrder = customOrdersLockStatusOrder($conn, $orderId);
+    if (!$lockedOrder) throw new RuntimeException('Custom order not found.');
+    if (customOrdersIsExported($lockedOrder)) throw new RuntimeException(customOrdersExportLockMessage());
+
+    $existingItem = null;
+    $stmt = $conn->prepare('SELECT * FROM custom_order_items WHERE id = ? AND custom_order_id = ? LIMIT 1 FOR UPDATE');
+    $stmt->bind_param('ii', $itemId, $orderId);
+    $stmt->execute();
+    $existingItem = $stmt->get_result()->fetch_assoc() ?: null;
+    $stmt->close();
+    if (!$existingItem) {
+      throw new RuntimeException('Custom item not found.');
     }
-  }
-  if (!$hasUpsellSource) {
-    $upsellSource = trim((string) ($existingItem['upsell_source'] ?? ''));
-  }
+    if (!$customOrdersCanManage && (
+      strtoupper(trim((string) $existingItem['item_type_code'])) !== 'G'
+      || !customOrdersCanEditAssignedGraphics(customOrdersLockAssignedEmployee($conn, $orderId))
+    )) {
+      throw new RuntimeException('Only a graphics designer assigned to this custom order can edit this graphics item.');
+    }
+    if (!$itemWorkflowStatusEnabled) {
+      $itemStatus = trim((string) ($existingItem['status'] ?? ''));
+      if ($itemStatus === '') {
+        $itemStatus = customOrdersResolveItemStatus($conn, $statusItem, '');
+      }
+    }
+    if (!$hasUpsellSource) {
+      $upsellSource = trim((string) ($existingItem['upsell_source'] ?? ''));
+    }
+    $replacesDescription = $type === 'G' && is_string($_POST['production_description'] ?? null)
+      && isset(GRAPHICS_DESCRIPTION_SUBCATEGORIES[ordersResolveGraphicsSubcategory($statusItem)]);
+    $payload = customOrdersPreserveItemNotes($payload, $existingItem, $replacesDescription);
 
-  $stmt = $conn->prepare('
-    UPDATE custom_order_items
-    SET item_type_code = ?, sku = ?, title = ?, custom_label = ?, qty = ?, unit_price = ?,
-        is_upsell = ?, upsell_source = ?, options_json = ?, internal_options_json = ?, status = ?, updated_by = ?
-    WHERE id = ? AND custom_order_id = ?
-  ');
-  $stmt->bind_param('ssssidissssiii', $type, $sku, $title, $customLabel, $qty, $unitPrice, $isUpsell, $upsellSource, $payload['options_json'], $payload['internal_options_json'], $itemStatus, $userId, $itemId, $orderId);
-  $stmt->execute();
-  $stmt->close();
+    $stmt = $conn->prepare('
+      UPDATE custom_order_items
+      SET item_type_code = ?, sku = ?, title = ?, custom_label = ?, qty = ?, unit_price = ?,
+          is_upsell = ?, upsell_source = ?, options_json = ?, internal_options_json = ?, status = ?, updated_by = ?
+      WHERE id = ? AND custom_order_id = ?
+    ');
+    $stmt->bind_param('ssssidissssiii', $type, $sku, $title, $customLabel, $qty, $unitPrice, $isUpsell, $upsellSource, $payload['options_json'], $payload['internal_options_json'], $itemStatus, $userId, $itemId, $orderId);
+    $stmt->execute();
+    $stmt->close();
 
-  $itemAfter = [
-    'item_type_code' => $type,
-    'sku' => $sku,
-    'title' => $title,
-    'custom_label' => $customLabel,
-    'qty' => $qty,
-    'unit_price' => $unitPrice,
-    'is_upsell' => $isUpsell,
-    'upsell_source' => $upsellSource,
-    'status' => $itemStatus,
-  ];
-  $itemChanges = customOrdersActivityCollectChanges((array) $existingItem, $itemAfter, array_keys($itemAfter));
-  $oldCategoryFields = customOrdersCategoryFieldsFromJson((string) ($existingItem['options_json'] ?? '{}'));
-  $newCategoryFields = customOrdersCategoryFieldsFromJson((string) ($payload['options_json'] ?? '{}'));
-  $categoryChanges = customOrdersActivityCollectChanges($oldCategoryFields, $newCategoryFields, ['category_info']);
-  if ($categoryChanges) {
-    $itemChanges = array_merge($itemChanges, $categoryChanges);
-  }
-  customOrdersLog(
-    $conn,
-    $orderId,
-    'item_updated',
-    $userId,
-    [
-      'item_id' => $itemId,
-      'title' => $title,
+    $itemAfter = [
       'item_type_code' => $type,
+      'sku' => $sku,
+      'title' => $title,
+      'custom_label' => $customLabel,
       'qty' => $qty,
       'unit_price' => $unitPrice,
-      'changes' => $itemChanges,
-      'category_info' => $newCategoryFields['category_info'] ?? '',
-    ],
-    $itemChanges ? ('Updated item fields: ' . count($itemChanges)) : 'Custom item updated'
-  );
+      'is_upsell' => $isUpsell,
+      'upsell_source' => $upsellSource,
+      'status' => $itemStatus,
+    ];
+    $itemChanges = customOrdersActivityCollectChanges((array) $existingItem, $itemAfter, array_keys($itemAfter));
+    $oldCategoryFields = customOrdersCategoryFieldsFromJson((string) ($existingItem['options_json'] ?? '{}'));
+    $newCategoryFields = customOrdersCategoryFieldsFromJson((string) ($payload['options_json'] ?? '{}'));
+    $categoryChanges = customOrdersActivityCollectChanges($oldCategoryFields, $newCategoryFields, ['category_info']);
+    if ($categoryChanges) {
+      $itemChanges = array_merge($itemChanges, $categoryChanges);
+    }
+    customOrdersLog(
+      $conn,
+      $orderId,
+      'item_updated',
+      $userId,
+      [
+        'item_id' => $itemId,
+        'title' => $title,
+        'item_type_code' => $type,
+        'qty' => $qty,
+        'unit_price' => $unitPrice,
+        'changes' => $itemChanges,
+        'category_info' => $newCategoryFields['category_info'] ?? '',
+      ],
+      $itemChanges ? ('Updated item fields: ' . count($itemChanges)) : 'Custom item updated'
+    );
+    $conn->commit();
+  } catch (Throwable $e) {
+    $conn->rollback();
+    $finish(false, $e->getMessage(), $itemId);
+  }
   $finish(true, 'Item updated.', $itemId);
 }
 

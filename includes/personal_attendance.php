@@ -3,7 +3,7 @@
 // Requires: $conn, $eno, and 'sviatky.php' for holidays
 
 if (!isset($eno) || $eno === '') {
-  echo '<div class="alert alert-warning">No employee selected.</div>';
+  echo '<div class="alert alert-warning">' . $profileText('No employee selected.') . '</div>';
   return;
 }
 
@@ -78,31 +78,20 @@ $DayToTest = $Year.'-'.$Month;
 echo '<div class="table-responsive">';
 echo '<table id="calendar_table" class="table table-bordered table-hover">';
 echo '<thead><tr>
-        <th style="width:70px;">Deň</th>
-        <th style="width:150px;">Čo za deň</th>
-        <th>Práca</th>
-        <th>Obed</th>
-        <th>Prestávky</th>
-        <th>Dovolenky</th>
-        <th>Práceneschopnosť</th>
-        <th style="width:120px;">Saldokonto</th>
-        <th style="width:110px;">Detail</th>
+        <th style="width:70px;">' . $profileText('Day') . '</th>
+        <th style="width:150px;">' . $profileText('Day of the week') . '</th>
+        <th>' . $profileText('Work') . '</th>
+        <th>' . $profileText('Lunch') . '</th>
+        <th>' . $profileText('Breaks') . '</th>
+        <th>' . $profileText('Vacation') . '</th>
+        <th>' . $profileText('Sick leave') . '</th>
+        <th style="width:120px;">' . $profileText('Time balance') . '</th>
+        <th style="width:110px;">' . $profileText('Details') . '</th>
       </tr></thead>';
 echo '<tbody>';
 
 for ($i = 1; $i <= $number; $i++) {
 
-  // Slovak day name
-  switch (date('l', strtotime($DayToTest.'-'.$i))) {
-    case 'Monday':    $SlovakDay = 'Pondelok'; break;
-    case 'Tuesday':   $SlovakDay = 'Utorok'; break;
-    case 'Wednesday': $SlovakDay = 'Streda'; break;
-    case 'Thursday':  $SlovakDay = 'Štvrtok'; break;
-    case 'Friday':    $SlovakDay = 'Piatok'; break;
-    case 'Saturday':  $SlovakDay = 'Sobota'; break;
-    case 'Sunday':    $SlovakDay = 'Nedeľa'; break;
-    default:          $SlovakDay = ''; break;
-  }
 
   $i_display = str_pad((string)$i, 2, '0', STR_PAD_LEFT);
   $dateYmd   = $Year.'-'.$Month.'-'.$i_display;
@@ -133,7 +122,7 @@ for ($i = 1; $i <= $number; $i++) {
 
   echo '<tr class="'.$rowClass.'">';
   echo '<td>'.$i_display.'</td>';
-  echo '<td>'.$SlovakDay.'</td>';
+  echo '<td>'.$profileText(date('l', strtotime($dateYmd))).'</td>';
 
   // Helper to run a sum query (seconds) for movement type
   $safeEno = mysqli_real_escape_string($conn, $eno);
@@ -295,7 +284,7 @@ for ($i = 1; $i <= $number; $i++) {
   if ($edit === true) {
     echo '<a href="?page=personal_attendance_detail&eno='.$eno.'&date='.$dateYmd.'&year='.$Year.'">
             <button type="button" class="btn btn-primary btn-details">
-              <i class="fa fa-search"></i> Details
+              <i class="fa fa-search"></i> ' . $profileText('Details') . '
             </button>
           </a>';
   } else {

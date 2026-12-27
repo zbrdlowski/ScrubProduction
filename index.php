@@ -34,6 +34,12 @@ if ($_GET['page'] === 'product_listing_catalog') {
   exit;
 }
 
+if (in_array($_GET['page'], ['profile', 'personal_attendance_detail'], true)) {
+  require_once 'includes/employee_language.php';
+  require_once 'includes/profile_i18n.php';
+  $profileLanguage = employeeLanguageForUser($conn, (int) ($_SESSION['user_id'] ?? 0));
+}
+
 // Page title mapping - user-friendly names for breadcrumb
 $pageLabels = [
   'plastics_dashboard' => 'Dashboard',
@@ -49,7 +55,8 @@ $pageLabels = [
   'reports' => 'Reports',
   'settings' => 'Settings',
   'users' => 'Users',
-  'profile' => 'My Profile',
+  'profile' => isset($profileLanguage) ? profileTranslator($profileLanguage)('My Profile') : 'My Profile',
+  'personal_attendance_detail' => isset($profileLanguage) ? profileTranslator($profileLanguage)('Attendance details') : 'Attendance details',
   'kanban' => kb_t('My kanban'),
   'social_calendar' => 'Social Media Calendar',
   'kit_diss' => 'Kit Disassembly',

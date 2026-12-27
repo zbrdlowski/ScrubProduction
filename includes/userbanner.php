@@ -177,13 +177,17 @@ if ($eno !== '') {
   $urow = $uquery ? $uquery->fetch_assoc() : null;
 }
 
+require_once __DIR__ . '/profile_i18n.php';
+$bannerText = static fn(string $english, string $legacy): string => isset($profileLanguage)
+  ? profileTranslator($profileLanguage)($english)
+  : $legacy;
 $isPlaceholder = (!$urow);
 
 // --- Defaults (placeholder-safe) ---
 $photoPath = 'images/male.png';
-$empName   = 'Vyberte zamestnanca';
+$empName   = $bannerText('Select an employee', 'Vyberte zamestnanca');
 $empCode   = '';
-$position  = 'Žiadne údaje';
+$position  = $bannerText('No data', 'Žiadne údaje');
 $username  = '';
 $phone     = '';
 $address   = '';
@@ -206,7 +210,7 @@ if ($urow) {
   else $photoPath = $defaultPhoto;
 
   $empName   = trim(($urow['firstname'] ?? '') . ' ' . ($urow['lastname'] ?? ''));
-  if ($empName === '') $empName = 'Neznámy zamestnanec';
+  if ($empName === '') $empName = $bannerText('Unknown employee', 'Neznámy zamestnanec');
 
   $empCode   = $urow['emp_code'] ?? '';
   $position  = $urow['position_name'] ?? '';
@@ -222,10 +226,11 @@ if ($urow) {
   $schedOut = $urow['sched_out'] ?? '';
   $schedule = ($schedIn && $schedOut) ? ($schedIn . ' - ' . $schedOut) : '';
 
-  $statusActiveText   = $isFemale ? 'Aktívna' : 'Aktívny';
-  $statusInactiveText = $isFemale ? 'Neaktívna' : 'Neaktívny';
-  $employedSinceLabel = $isFemale ? 'Zamestnaná od' : 'Zamestnaný od';
 }
+
+$statusActiveText = ($profileLanguage ?? '') === 'ENG' ? 'Active' : ($isFemale ? 'Aktívna' : 'Aktívny');
+$statusInactiveText = ($profileLanguage ?? '') === 'ENG' ? 'Inactive' : ($isFemale ? 'Neaktívna' : 'Neaktívny');
+$employedSinceLabel = ($profileLanguage ?? '') === 'ENG' ? 'Employed since' : ($isFemale ? 'Zamestnaná od' : 'Zamestnaný od');
 ?>
 
 <div class="emp-banner <?php echo $isPlaceholder ? 'placeholder' : ''; ?>">
@@ -241,7 +246,7 @@ if ($urow) {
     $return_to = urlencode($_SERVER['REQUEST_URI']);
     ?>
     <a href="index.php?page=employee_edit&user-id=<?php echo $user_id; ?>&return_to=<?php echo $return_to; ?>">
-    <img class="emp-avatar" src="<?php echo htmlspecialchars($photoPath, ENT_QUOTES, 'UTF-8'); ?>" alt="photo">
+    <img class="emp-avatar" src="<?php echo htmlspecialchars($photoPath, ENT_QUOTES, 'UTF-8'); ?>" alt="<?= $bannerText('Photo', 'photo') ?>">
     </a>
 
     <div class="emp-main">
@@ -276,7 +281,7 @@ if ($urow) {
           </div>
         </div>
         <div class="emp-content">
-          <div class="emp-title">Status</div>
+          <div class="emp-title"><?= $bannerText('Status', 'Status') ?></div>
           <div class="emp-value">
         <?php echo $isActive ? $statusActiveText : $statusInactiveText; ?>
         </div>
@@ -291,7 +296,7 @@ if ($urow) {
           </div>
         </div>
         <div class="emp-content">
-          <div class="emp-title">Pracovná Doba</div>
+          <div class="emp-title"><?= $bannerText('Work schedule', 'Pracovná Doba') ?></div>
           <div class="emp-value">
             <?php echo $schedule !== '' ? htmlspecialchars($schedule, ENT_QUOTES, 'UTF-8') : '—'; ?>
           </div>
@@ -306,7 +311,7 @@ if ($urow) {
           </div>
         </div>
         <div class="emp-content">
-          <div class="emp-title">Telefón</div>
+          <div class="emp-title"><?= $bannerText('Phone', 'Telefón') ?></div>
           <div class="emp-value">
             <?php echo $phone !== '' ? htmlspecialchars($phone, ENT_QUOTES, 'UTF-8') : '—'; ?>
           </div>
@@ -321,7 +326,7 @@ if ($urow) {
           </div>
         </div>
         <div class="emp-content">
-          <div class="emp-title">Adresa</div>
+          <div class="emp-title"><?= $bannerText('Address', 'Adresa') ?></div>
           <div class="emp-value">
             <?php echo $address !== '' ? htmlspecialchars($address, ENT_QUOTES, 'UTF-8') : '—'; ?>
           </div>

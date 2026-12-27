@@ -505,11 +505,35 @@ function ordersGetStatusColor(mysqli $conn, string $scope, string $code, ?string
     return $color !== '' ? $color : null;
 }
 
-/** Return order counts keyed by normalized overall status code. */
-function ordersGetOrderStatusCounts(mysqli $conn): array
+function ordersStatusCountQuery(mysqli $conn, string $sql, string $types, array $params): mysqli_result|false
+{
+    if ($types === '') {
+        return $conn->query($sql);
+    }
+
+    $stmt = $conn->prepare($sql);
+    if (!$stmt) {
+        return false;
+    }
+    try {
+        $stmt->bind_param($types, ...$params);
+        return $stmt->execute() ? $stmt->get_result() : false;
+    } finally {
+        $stmt->close();
+    }
+}
+
+/** Return counts by overall status. Optional order conditions use the alias o. */
+function ordersGetOrderStatusCounts(mysqli $conn, array $orderConditions = [], string $types = '', array $params = []): array
 {
     $counts = [];
-    $result = $conn->query("SELECT UPPER(TRIM(COALESCE(status, ''))) AS status_code, COUNT(*) AS cnt FROM orders GROUP BY UPPER(TRIM(COALESCE(status, '')))");
+    $whereSql = $orderConditions ? 'WHERE ' . implode(' AND ', $orderConditions) : '';
+    $result = ordersStatusCountQuery($conn, "
+        SELECT UPPER(TRIM(COALESCE(o.status, ''))) AS status_code, COUNT(*) AS cnt
+        FROM orders o
+        $whereSql
+        GROUP BY status_code
+    ", $types, $params);
     if (!$result instanceof mysqli_result) {
         return $counts;
     }
@@ -525,8 +549,8 @@ function ordersGetOrderStatusCounts(mysqli $conn): array
     return $counts;
 }
 
-/** Return distinct-order counts keyed by item department and status. */
-function ordersGetItemStatusCounts(mysqli $conn): array
+/** Return distinct-order counts by item department and status. Optional order conditions use the alias o. */
+function ordersGetItemStatusCounts(mysqli $conn, array $orderConditions = [], string $types = '', array $params = []): array
 {
     $counts = [];
 
@@ -552,17 +576,20 @@ function ordersGetItemStatusCounts(mysqli $conn): array
         END
     ";
 
-    $result = $conn->query("
+    $whereSql = implode(' AND ', array_merge([
+        'oi.deleted_at IS NULL',
+        "UPPER(TRIM(COALESCE(o.status, ''))) NOT IN ('PENDING', 'CANCELLED', 'SHIPPED', 'DELIVERED')",
+    ], $orderConditions));
+    $result = ordersStatusCountQuery($conn, "
         SELECT
             $departmentSql AS department,
             $effectiveStatusSql AS status_code,
             COUNT(DISTINCT oi.order_id) AS cnt
         FROM order_items oi
         LEFT JOIN orders o ON o.id = oi.order_id
-        WHERE oi.deleted_at IS NULL
-          AND UPPER(TRIM(COALESCE(o.status, ''))) NOT IN ('PENDING', 'CANCELLED', 'SHIPPED', 'DELIVERED')
+        WHERE $whereSql
         GROUP BY department, status_code
-    ");
+    ", $types, $params);
     if (!$result instanceof mysqli_result) {
         return $counts;
     }

@@ -110,6 +110,21 @@ function refreshVisibleOrderDetail(orderId) {
   }
 }
 
+function updateOrderQuickItemCount(orderId, count) {
+  const $trigger = $('.js-quick-item-status[data-order-id="' + Number(orderId) + '"]');
+  $trigger.prop("hidden", count === 0).find("[data-quick-item-count]").text(count);
+  $trigger.siblings("[data-quick-item-empty]").prop("hidden", count !== 0);
+}
+
+function refreshDetailAfterQuickItemEdit(orderId) {
+  const $detail = $("#detail-" + orderId);
+  if ($detail.is(":visible")) {
+    window.refreshOrderDetail(orderId, null, { preserveVisibility: true });
+  } else {
+    $detail.removeData("loaded");
+  }
+}
+
 function handleOrderActionFailure($btn, resp, fallback, fallbackOrderId) {
   const orderId = (resp && resp.order_id) || fallbackOrderId || 0;
   const isConflict = !!(resp && resp.conflict_code);
@@ -524,9 +539,9 @@ $(document)
 
     let warnings = [];
 
-    if (!isPatchDetail && !data.name && !data.Name)
+    if (!meta.descriptionJob && !isPatchDetail && !data.name && !data.Name)
       warnings.push("Missing rider name");
-    if (!isPatchDetail && !data.file && !data.logo && !data.uploaded_file)
+    if (!meta.descriptionJob && !isPatchDetail && !data.file && !data.logo && !data.uploaded_file)
       warnings.push("Missing uploaded file / logo");
 
     let html = "";
@@ -889,7 +904,7 @@ $(document)
     return 0;
   }
 
-  function refreshOrderDetail(orderId, onLoaded) {
+  function refreshOrderDetail(orderId, onLoaded, { preserveVisibility = false } = {}) {
     orderId = parseInt(orderId, 10) || 0;
 
     if (!orderId) {
@@ -904,14 +919,16 @@ $(document)
       },
       function (res) {
         if (!res || !res.ok) {
-          location.reload();
+          if (preserveVisibility) $("#detail-" + orderId).removeData("loaded");
+          else location.reload();
           return;
         }
 
         // orders.php layout
         const $ordersDetail = $("#detail-" + orderId);
         if ($ordersDetail.length) {
-          $ordersDetail.html(res.html).show();
+          $ordersDetail.html(res.html);
+          if (!preserveVisibility) $ordersDetail.show();
           if (typeof onLoaded === "function") onLoaded($ordersDetail);
           return;
         }
@@ -933,7 +950,8 @@ $(document)
       },
       "json",
     ).fail(function () {
-      location.reload();
+      if (preserveVisibility) $("#detail-" + orderId).removeData("loaded");
+      else location.reload();
     });
   }
   window.refreshOrderDetail = refreshOrderDetail;
@@ -1188,7 +1206,7 @@ $(document)
 
         const $field = $(this);
         if ($field.is(":disabled, [readonly]")) return;
-        if ($field.is(".item-product-spec-field")) return;
+        if ($field.is(".item-product-spec-field, [data-product-note-text]")) return;
 
         if (triggerEnterSave($field)) {
           e.preventDefault();
@@ -1491,9 +1509,14 @@ $(document)
         $btn.attr("data-detail-title") || "Product Detail",
       );
       const data = getOptionsData($btn);
+      const productNoteKeys = $btn.data("productNoteOptionKeys");
+      if (data && Array.isArray(productNoteKeys)) {
+        productNoteKeys.forEach((key) => { delete data[key]; });
+      }
       const labelMap = getOptionLabelMap($btn);
       const modalMeta = {
         sourceCode: String($btn.attr("data-source-code") || ""),
+        descriptionJob: $btn.attr("data-description-job") === "1",
         manualReason:
           String($btn.attr("data-is-manual-item") || "0") === "1"
             ? String($btn.attr("data-manual-reason") || "")
@@ -1701,6 +1724,72 @@ $(document)
     });
 
   $(document)
+    .off("click.quickItemStatus", ".js-quick-item-status")
+    .on("click.quickItemStatus", ".js-quick-item-status", function (e) {
+      e.stopPropagation();
+      const $trigger = $(this);
+      const orderId = Number($trigger.data("order-id"));
+      const $modal = $("#quickItemStatusModal");
+      const $list = $modal.find("[data-quick-item-status-list]");
+      const request = {};
+      $modal.data({ orderId, request });
+      $modal.find(".modal-title").text("Item status · #" + $trigger.attr("data-order-number"));
+      $list.text("Loading items…");
+      $modal.off("hidden.bs.modal.quickItemStatus").on("hidden.bs.modal.quickItemStatus", function () {
+        if ($trigger.is(":visible")) $trigger.trigger("focus");
+      });
+      $modal.modal("show");
+
+      $.getJSON("scripts/orders/get_quick_item_status.php", { order_id: orderId })
+        .done(function (resp) {
+          if ($modal.data("request") !== request) return;
+          if (!resp || !resp.ok) {
+            $list.text(resp?.error || "Unable to load item statuses.");
+            return;
+          }
+          $list.html(resp.html);
+          updateOrderQuickItemCount(orderId, resp.count);
+        })
+        .fail(function (xhr) {
+          if ($modal.data("request") === request) {
+            $list.text(xhr.responseJSON?.error || "Unable to load item statuses.");
+          }
+        });
+    });
+
+  function applyItemStatusChangeToRow(resp) {
+    if (!resp.order_id) return;
+
+    applyTrafficSummaryToRow(
+      resp.order_id,
+      resp.traffic_summary,
+      resp.order_status,
+      resp.department_statuses,
+      resp.department_labels,
+      resp.department_colors,
+      {
+        html: resp.status_html,
+        label: resp.order_status_label,
+        color: resp.order_status_color,
+        statusOverride: resp.status_override,
+      },
+    );
+
+    if (resp.avatars_html !== undefined) {
+      $('[data-assigned-cell="' + resp.order_id + '"]').html(resp.avatars_html);
+    }
+
+    if (resp.take_assign_html !== undefined) {
+      const $cell = $('[data-take-assign-cell="' + resp.order_id + '"]');
+      const renderedDepartment = String($cell.data("dept-code") || "").toUpperCase();
+      const responseDepartment = String(resp.dept_code || "").toUpperCase();
+      if (!renderedDepartment || renderedDepartment === responseDepartment) {
+        $cell.html(resp.take_assign_html);
+      }
+    }
+  }
+
+  $(document)
     .off("change.orderDetailActions", ".item-status-select")
     .on("change.orderDetailActions", ".item-status-select", function (e) {
       e.preventDefault();
@@ -1716,101 +1805,87 @@ $(document)
       const previousStatus = $select.find("option").filter(function () {
         return this.defaultSelected;
       }).val() || "";
-      const itemType = String($select.closest("tr").attr("data-item-type") || "").trim().toUpperCase();
-      const orderId = findOpenOrderIdFromElement($select);
+      const $quickItem = $select.closest("[data-quick-status-item]");
+      const $quickModal = $quickItem.closest("#quickItemStatusModal");
+      const isQuickEdit = $quickModal.length > 0;
+      const $scope = isQuickEdit ? $quickItem : $select.closest("tr");
+      const itemType = String($scope.attr("data-item-type") || "").trim().toUpperCase();
+      const orderId = isQuickEdit ? Number($quickModal.data("orderId")) : findOpenOrderIdFromElement($select);
+      const $result = $quickItem.find("[data-quick-status-result]");
+      const offerTransfer = itemType === "G" && status === "RTP_READY" && previousStatus !== "RTP_READY";
 
       if (!itemId) {
         alert("Missing item ID");
         return;
       }
 
+      if (isQuickEdit && (status === previousStatus || $select.prop("disabled"))) return;
+      const data = { item_id: itemId, status };
+      if (isQuickEdit) {
+        data.quick_order_id = orderId;
+        data.csrf_token = $quickModal.attr("data-csrf-token");
+        $result.removeClass("text-success text-danger").text("Saving…");
+      } else {
+        data.note = $scope.find(".item-waiting-note").val() ||
+          $('.item-waiting-note[data-item-id="' + itemId + '"]').val() || "";
+        data.expected_date = $scope.find(".item-expected-date").val() ||
+          $('.item-expected-date[data-item-id="' + itemId + '"]').val() || "";
+      }
       $select.prop("disabled", true);
 
-      const $scope = $select.closest("tr");
-      const note =
-        $scope.find(".item-waiting-note").val() ||
-        $('.item-waiting-note[data-item-id="' + itemId + '"]').val() ||
-        "";
-      const expectedDate =
-        $scope.find(".item-expected-date").val() ||
-        $('.item-expected-date[data-item-id="' + itemId + '"]').val() ||
-        "";
+      function showFailure(message) {
+        $select.prop("disabled", false);
+        if (isQuickEdit) {
+          $select.val(previousStatus);
+          $result.addClass("text-danger").text(message);
+        } else {
+          alert(message);
+        }
+      }
 
       $.ajax({
         url: "scripts/orders/update_item_status.php",
         method: "POST",
         dataType: "json",
-        data: {
-          item_id: itemId,
-          status: status,
-          note: note,
-          expected_date: expectedDate,
-        },
+        data,
         success: function (resp) {
           if (!resp || (!resp.success && !resp.ok)) {
-            alert(
-              resp && (resp.message || resp.error)
-                ? resp.message || resp.error
-                : "Waiting save failed",
-            );
-            $select.prop("disabled", false);
+            showFailure(resp?.message || resp?.error || "Status update failed.");
             return;
           }
 
           const resolvedOrderId = parseInt(resp.order_id, 10) || orderId;
+          applyItemStatusChangeToRow(resp);
 
-          // Ak odpoveď obsahuje traffic_summary, aplikujeme ho priamo — bez extra requestu
-          if (resp.traffic_summary && resp.order_id) {
-            applyTrafficSummaryToRow(
-              resp.order_id,
-              resp.traffic_summary,
-              resp.order_status,
-              resp.department_statuses,
-              resp.department_labels,
-              resp.department_colors,
-              {
-                html: resp.status_html,
-                label: resp.order_status_label,
-                color: resp.order_status_color,
-                statusOverride: resp.status_override,
-              },
-            );
-          }
+          if (isQuickEdit) {
+            $select.find("option").each(function () {
+              this.defaultSelected = this.value === status;
+            });
+            $select.val(status).prop("disabled", false);
+            $result.addClass("text-success").text("Saved");
 
-          if (resp.avatars_html !== undefined && resp.order_id) {
-            $('[data-assigned-cell="' + resp.order_id + '"]').html(
-              resp.avatars_html,
-            );
-          }
+            refreshDetailAfterQuickItemEdit(resolvedOrderId);
 
-          if (resp.take_assign_html !== undefined && resp.order_id) {
-            const $takeAssignCell = $(
-              '[data-take-assign-cell="' + resp.order_id + '"]',
-            );
-            const renderedDepartment = String(
-              $takeAssignCell.data("dept-code") || "",
-            ).toUpperCase();
-            const responseDepartment = String(resp.dept_code || "").toUpperCase();
-
-            if (
-              $takeAssignCell.length &&
-              (!renderedDepartment || renderedDepartment === responseDepartment)
-            ) {
-              $takeAssignCell.html(resp.take_assign_html);
+            const $transfer = $quickItem.find("[data-quick-status-transfer]");
+            const button = $transfer.find(".btn-transfer-graphics").get(0);
+            if (button) {
+              $transfer.prop("hidden", status !== "RTP_READY" && !button.classList.contains("btn-success"));
+              if (offerTransfer && !button.disabled && $quickItem.is(":visible")) {
+                showGraphicsTransferPrompt(button);
+              }
             }
+            return;
           }
 
           // Reload saved fields before offering the same transfer action as the row button.
           refreshOrderDetail(resolvedOrderId, function ($detail) {
-            if (itemType !== "G" || status !== "RTP_READY" || previousStatus === "RTP_READY") return;
+            if (!offerTransfer) return;
             const button = $detail.find('.btn-transfer-graphics[data-item-id="' + itemId + '"]').get(0);
             if (button && !button.disabled) showGraphicsTransferPrompt(button);
           });
         },
         error: function (xhr) {
-          console.log(xhr.responseText);
-          alert("Status update request failed");
-          $select.prop("disabled", false);
+          showFailure(xhr.responseJSON?.message || "Status update request failed.");
         },
       });
     });
@@ -1923,6 +1998,60 @@ $(document)
       $box.find(".btn-edit-production-note").hide();
       $box.find(".production-note-editor").show();
       $box.find(".production-note-input").focus();
+    });
+
+  function setProductScrubNoteEditing($section, editing) {
+    const $text = $section.find("[data-product-note-text]");
+    const $edit = $section.find("[data-edit-scrub-note]");
+    const note = editing ? ($section.attr("data-scrub-note-value") || "") : $text[0].defaultValue;
+
+    $edit.prop("hidden", editing);
+    $section.find("[data-scrub-note-actions]").prop("hidden", !editing);
+    $section.find("[data-scrub-note-feedback]").prop("hidden", true);
+    $section.find("[data-product-note-label]").text(editing ? "Scrub Note" : "Product Note");
+    $text.val(note).prop("readOnly", !editing).attr("placeholder", editing ? "Enter Scrub Note…" : "No product notes.");
+    (editing ? $text : $edit).trigger("focus");
+  }
+
+  $(document)
+    .off(".productScrubNote")
+    .on("click.productScrubNote", "[data-edit-scrub-note], [data-cancel-scrub-note]", function () {
+      setProductScrubNoteEditing($(this).closest("[data-product-note]"), this.hasAttribute("data-edit-scrub-note"));
+    })
+    .on("click.productScrubNote", "[data-save-scrub-note]", function () {
+      const $section = $(this).closest("[data-product-note]");
+      const $text = $section.find("[data-product-note-text]");
+      const $buttons = $section.find("[data-scrub-note-actions] button");
+      const $feedback = $section.find("[data-scrub-note-feedback]");
+      const orderId = $section.data("order-id");
+
+      $text.prop("readOnly", true);
+      $buttons.prop("disabled", true);
+      $feedback.prop("hidden", false).removeClass("text-danger").text("Saving…");
+
+      function showSaveError(message) {
+        $feedback.addClass("text-danger").text(message || "Could not save the Scrub Note.");
+        $buttons.prop("disabled", false);
+        $text.prop("readOnly", false).trigger("focus");
+      }
+
+      $.post("scripts/orders/save_product_scrub_note.php", {
+        order_id: orderId,
+        csrf_token: $section.attr("data-csrf-token"),
+        scrub_note: $text.val(),
+      }, function (resp) {
+        if (!resp?.ok) {
+          showSaveError(resp?.message);
+          return;
+        }
+        refreshOrderDetail(orderId, function ($detail) {
+          const $updated = $detail.find("[data-product-note]");
+          $updated.find("[data-scrub-note-feedback]").addClass("text-success").text(resp.message).prop("hidden", false);
+          $updated.find("[data-edit-scrub-note]").get(0)?.focus({ preventScroll: true });
+        });
+      }, "json").fail(function (xhr) {
+        showSaveError(xhr.responseJSON?.message);
+      });
     });
 
   $(document)
@@ -3319,6 +3448,7 @@ function transferOrderGraphics(button, confirmed = false) {
       $state.text(response.transfer.status==='pending'?'Pending':response.transfer.status);
       if(button.dataset.canOpen==='1')$('<a>',{href:'index.php?page=product_transfers&transfer='+Number(response.transfer.id),target:'_blank',rel:'noopener',class:'small d-block',text:'Transfer D-base ↗'}).insertAfter($state);
       showOrderActionToast('success','Graphics transferred to Transfer D-base.');
+      if ($button.closest('#quickItemStatusModal').length) refreshDetailAfterQuickItemEdit(button.dataset.orderId);
     }).fail(xhr=>{button.disabled=false;$state.text(xhr.responseJSON?.error||'Transfer failed. Please try again.');});
 }
 
@@ -3328,6 +3458,7 @@ $(document).off('click.graphicsTransfer','.btn-transfer-graphics').on('click.gra
 
 function showGraphicsTransferPrompt(button) {
   if (!button.isConnected || button.disabled) return;
+  const $quickModal = $(button).closest('#quickItemStatusModal');
   if (!document.getElementById('graphicsTransferPromptStyles')) {
     $('<style>', {id:'graphicsTransferPromptStyles'}).text(
       '.graphics-transfer-prompt{z-index:2050}' +
@@ -3366,10 +3497,18 @@ function showGraphicsTransferPrompt(button) {
     $modal.modal('dispose').remove();
     // The red dialog is the confirmation; the original row button keeps its own confirm.
     if (confirmed && button.isConnected) transferOrderGraphics(button, true);
-    const focusTarget = button.disabled ? $(button).closest('tr').find('.item-status-select:visible').get(0) : button;
-    if (focusTarget && focusTarget.isConnected) focusTarget.focus();
+    function restoreFocus() {
+      const focusTarget = button.disabled ? $(button).closest('tr, [data-quick-status-item]').find('.item-status-select:visible').get(0) : button;
+      if (focusTarget && focusTarget.isConnected) focusTarget.focus();
+    }
+    if ($quickModal.length) $quickModal.one('shown.bs.modal', restoreFocus).modal('show');
+    else restoreFocus();
   });
   // Orders loads Bootstrap 4 and 5; Bootstrap 5 ignores the legacy show option.
   // Explicit show/hide calls work with either registered jQuery modal plugin.
-  $modal.modal({backdrop:'static', keyboard:true, show:false}).modal('show');
+  function openPrompt() {
+    $modal.modal({backdrop:'static', keyboard:true, show:false}).modal('show');
+  }
+  if ($quickModal.length) $quickModal.one('hidden.bs.modal', openPrompt).modal('hide');
+  else openPrompt();
 }

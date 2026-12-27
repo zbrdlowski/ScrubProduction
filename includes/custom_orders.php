@@ -79,15 +79,7 @@ $customOrderTabSets = [
 ];
 $customOrderNumberAssignedDateTabs = array_fill_keys(['open_so', 'draft_x', 'draft_ad_changes', 'draft_ready', 'draft_sent'], true);
 $customOrderDraftTabCodes = ['DRAFT_X', 'DRAFT_AD_CHANGES', 'DRAFT_READY', 'DRAFT_SENT'];
-$customOrderComplexityOptions = [
-  1 => 'Standard',
-  2 => 'Simple',
-  3 => 'SO-Custom (same model)',
-  4 => 'SO-Custom + logo changes',
-  5 => 'SO-Custom (transfer)',
-  6 => 'Advanced',
-  7 => 'Complex',
-];
+$customOrderComplexityOptions = customOrdersComplexityOptions();
 
 // CUSTOM ORDERS: Predvoleny stav zbalovacich sekcii.
 // true = po nacitani rozbalena, false = po nacitani zbalena.
@@ -218,7 +210,7 @@ try {
     $filterWhere[] = "(co.internal_code LIKE '$safe' OR co.official_order_number LIKE '$safe' OR co.customer_name LIKE '$safe' OR co.social_handle LIKE '$safe' OR co.customer_email LIKE '$safe' OR co.customer_phone LIKE '$safe' OR co.billing_name LIKE '$safe' OR co.shipping_name LIKE '$safe' OR co.billing_email LIKE '$safe' OR co.shipping_email LIKE '$safe' OR co.billing_phone LIKE '$safe' OR co.shipping_phone LIKE '$safe' OR co.billing_company LIKE '$safe' OR co.shipping_company LIKE '$safe' OR co.billing_company_id LIKE '$safe' OR co.shipping_company_id LIKE '$safe')";
   }
   if ($difficultyFilter > 0) {
-    $statusCountWhere[] = $filterWhere[] = 'COALESCE(co.complexity_level, 1) = ' . (int) $difficultyFilter;
+    $statusCountWhere[] = $filterWhere[] = 'co.complexity_level = ' . (int) $difficultyFilter;
   }
   if ($ownerFilter > 0) {
     $statusCountWhere[] = $filterWhere[] = 'co.owner_employee_id = ' . (int) $ownerFilter;
@@ -645,7 +637,7 @@ function selectedText(array $map, string $key): string
 function customOrderComplexityLabel(int $level, array $options): string
 {
   if ($level <= 0) {
-    $level = 1;
+    return 'Not selected';
   }
   return $options[$level] ?? ('Level ' . $level);
 }
@@ -1170,32 +1162,7 @@ function customOrderNoteAuditHistoryHtml(array $revisions): string
   return $html . '</details>';
 }
 
-function customOrderBuilderSpecLabel(string $itemTypeCode, array $definition): string
-{
-  $label = trim((string) ($definition['label'] ?? $definition['spec_key'] ?? ''));
-  $sourceKey = trim((string) ($definition['source_key'] ?? ''));
-  $itemTypeCode = strtoupper(trim($itemTypeCode));
-
-  if ($itemTypeCode === 'G' && $sourceKey === 'note') {
-    return 'Buyer Note';
-  }
-
-  return $label;
-}
-
-function customOrderBuilderDefinitionIsTextarea(array $definition): bool
-{
-  foreach (['spec_key', 'source_key', 'label'] as $definitionKey) {
-    $normalized = productSpecNormalizeSourceKey((string) ($definition[$definitionKey] ?? ''));
-    if ($normalized === 'note' || preg_match('/(?:^|-)(?:buyer-note|my-item-note|note)$/', $normalized)) {
-      return true;
-    }
-  }
-
-  return false;
-}
-
-function customOrderItemOptionGroups(
+function customOrderItemSpecificationRows(
   mysqli $conn,
   string $itemTypeCode,
   array $options,
@@ -1214,10 +1181,8 @@ function customOrderItemOptionGroups(
     $sortMap[$sourceKey] = (int) ($definition['field_sort_order'] ?? 999);
   }
 
-  $groups = [
-    'spec_rows' => [],
-    'note_rows' => [],
-  ];
+  $descriptionJob = $department === 'G' && isset(GRAPHICS_DESCRIPTION_SUBCATEGORIES[$graphicsSubcategory]);
+  $rows = [];
 
   foreach ($options as $rawKey => $rawValue) {
     if (!is_scalar($rawValue) && $rawValue !== null) {
@@ -1233,11 +1198,14 @@ function customOrderItemOptionGroups(
     if ($normalizedKey === '' || strpos($normalizedKey, '_') === 0) {
       continue;
     }
-    if (in_array($normalizedKey, ['category-info', 'name', 'number'], true)) {
+    if (in_array($normalizedKey, ['category-info', 'name', 'number'], true) || productSpecItemNoteKind($normalizedKey) !== '') {
+      continue;
+    }
+    if ($descriptionJob && !in_array($normalizedKey, ['base-material', 'graphics-material', 'material', 'graphics-finish', 'graphics-finish-type', 'finish'], true)) {
       continue;
     }
 
-    $row = [
+    $rows[] = [
       'label' => productSpecDisplayLabelForOptionKey(
         $conn,
         (string) $rawKey,
@@ -1247,38 +1215,20 @@ function customOrderItemOptionGroups(
       'value' => $value,
       'sort_order' => $sortMap[$normalizedKey] ?? 999,
     ];
-
-    if (in_array($normalizedKey, ['note', 'buyer-note', 'my-item-note'], true)) {
-      $groups['note_rows'][] = $row;
-      continue;
-    }
-
-    $groups['spec_rows'][] = $row;
   }
 
-  $sortRows = static function (array &$rows): void {
-    usort($rows, static function (array $a, array $b): int {
-      $sortCompare = ((int) ($a['sort_order'] ?? 999)) <=> ((int) ($b['sort_order'] ?? 999));
-      if ($sortCompare !== 0) {
-        return $sortCompare;
-      }
-
-      return strnatcasecmp((string) ($a['label'] ?? ''), (string) ($b['label'] ?? ''));
-    });
-  };
-
-  $sortRows($groups['spec_rows']);
-  $sortRows($groups['note_rows']);
-
-  return $groups;
+  usort($rows, static function (array $a, array $b): int {
+    $sortCompare = ((int) ($a['sort_order'] ?? 999)) <=> ((int) ($b['sort_order'] ?? 999));
+    return $sortCompare ?: strnatcasecmp((string) ($a['label'] ?? ''), (string) ($b['label'] ?? ''));
+  });
+  return $rows;
 }
 
-function customOrderRenderSpecFieldInput(mysqli $conn, array $definition, array $editOptions, array $selectedOrder, string $cssClass = '', string $extraAttr = '', bool $scrubNoteOnly = false): string
+function customOrderRenderSpecFieldInput(mysqli $conn, array $definition, array $editOptions, array $selectedOrder): string
 {
   $specKey = trim((string) ($definition['spec_key'] ?? ''));
   $sourceKey = trim((string) ($definition['source_key'] ?? ''));
   $fieldName = 'spec_' . $specKey;
-  if ($scrubNoteOnly && $sourceKey === 'my-item-note') $fieldName = 'scrub_note';
   $currentValue = trim((string) ($editOptions[$sourceKey] ?? ''));
 
   if ($currentValue === '' && $sourceKey === 'name') {
@@ -1288,16 +1238,14 @@ function customOrderRenderSpecFieldInput(mysqli $conn, array $definition, array 
     $currentValue = trim((string) ($selectedOrder['rider_number'] ?? ''));
   }
 
-  if (customOrdersIsExported($selectedOrder)) {
-    $extraAttr .= ' disabled data-custom-export-locked="1"';
-  }
+  $extraAttr = customOrdersIsExported($selectedOrder) ? ' disabled data-custom-export-locked="1"' : '';
 
   return renderProductSpecField(
     $conn,
     $specKey,
     $currentValue,
     [],
-    $cssClass,
+    '',
     trim('name="' . htmlspecialchars($fieldName, ENT_QUOTES, 'UTF-8') . '" ' . $extraAttr)
   );
 }
@@ -4232,6 +4180,15 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                 <input id="custom-official-sequence-value" type="text" name="official_sequence_value" class="form-control" maxlength="32" placeholder="21603 or SO20930-3" autocapitalize="characters" spellcheck="false" required>
               </div>
             </div>
+            <div class="form-group mt-3 mb-0" data-official-number-complexity hidden>
+              <label for="custom-official-complexity">Complexity</label>
+              <select id="custom-official-complexity" name="number_complexity_level" class="form-control" disabled>
+                <option value="" selected disabled>— Select complexity —</option>
+                <?php foreach ($customOrderComplexityOptions as $level => $label): ?>
+                  <option value="<?= (int) $level ?>"><?= h($label) ?></option>
+                <?php endforeach; ?>
+              </select>
+            </div>
             <div class="custom-official-number-preview small mt-2" data-official-number-preview aria-live="polite"></div>
             <div class="alert alert-danger mt-2 mb-0" data-official-number-warning role="alert" hidden></div>
           </div>
@@ -4243,6 +4200,32 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
       </div>
     </div>
   </div>
+  <?php endif; ?>
+
+  <?php if ($customOrdersCanUpdateStatus): ?>
+    <div class="modal" id="custom-order-complexity-modal" tabindex="-1" role="dialog" aria-labelledby="custom-order-complexity-title" aria-hidden="true">
+      <div class="modal-dialog" role="document">
+        <form class="modal-content bg-dark text-light">
+          <div class="modal-header">
+            <h5 class="modal-title" id="custom-order-complexity-title">Select Complexity</h5>
+            <button type="button" class="close text-white" data-close-complexity-modal aria-label="Close"><span aria-hidden="true">&times;</span></button>
+          </div>
+          <div class="modal-body">
+            <label for="custom-number-complexity">Complexity</label>
+            <select id="custom-number-complexity" class="form-control" required>
+              <option value="" selected disabled>— Select complexity —</option>
+              <?php foreach ($customOrderComplexityOptions as $level => $label): ?>
+                <option value="<?= (int) $level ?>"><?= h($label) ?></option>
+              <?php endforeach; ?>
+            </select>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" data-close-complexity-modal>Cancel</button>
+            <button type="submit" class="btn btn-warning">Continue</button>
+          </div>
+        </form>
+      </div>
+    </div>
   <?php endif; ?>
 
   <div class="custom-status-tabs">
@@ -4521,7 +4504,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
               </div>
             </form>
             <?php if (trim((string) ($selectedOrder['official_order_number'] ?? '')) === '' && (int) ($selectedOrder['production_order_id'] ?? 0) <= 0): ?>
-              <button type="button" class="btn btn-warning btn-sm btn-block mb-2 custom-assign-official-number-btn" data-custom-order-id="<?= (int) $selectedOrder['id'] ?>">
+              <button type="button" class="btn btn-warning btn-sm btn-block mb-2 custom-assign-official-number-btn" data-custom-order-id="<?= (int) $selectedOrder['id'] ?>" data-complexity-level="<?= customOrdersComplexityLevel($selectedOrder['complexity_level'] ?? null) ?>">
                 Official No.
               </button>
             <?php endif; ?>
@@ -4654,7 +4637,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                           <span class="custom-inline-status-label" data-custom-inline-status-label><?= h($rowStatusLabel) ?></span>
                           <?php if ($rowStatusCanEdit): ?>
                             <span class="custom-inline-status-picker" title="Change status">
-                              <select class="custom-inline-status-select" data-custom-inline-status-select data-order-id="<?= (int) $row['id'] ?>" data-current-status="<?= h($rowStatus) ?>" aria-label="Change status for <?= h($row['official_order_number'] ?: $row['internal_code']) ?>">
+                              <select class="custom-inline-status-select" data-custom-inline-status-select data-order-id="<?= (int) $row['id'] ?>" data-current-status="<?= h($rowStatus) ?>" data-needs-official-number="<?= trim((string) ($row['official_order_number'] ?? '')) === '' ? '1' : '0' ?>" data-complexity-level="<?= customOrdersComplexityLevel($row['complexity_level'] ?? null) ?>" aria-label="Change status for <?= h($row['official_order_number'] ?: $row['internal_code']) ?>">
                                 <?php foreach ($customOrderStatusChoices as $code => $label): ?>
                                   <?php $statusOptionDisabled = !$customOrdersCanManage && isset($customOrderCustomerServiceOnlyStatusCodes[$code]); ?>
                                   <option value="<?= h($code) ?>" <?= $rowStatus === $code ? 'selected' : '' ?> <?= $statusOptionDisabled ? 'disabled' : '' ?>><?= h($label) ?></option>
@@ -4667,8 +4650,8 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                           <?php endif; ?>
                         </span>
                       </td>
-                      <?php $rowComplexityLevel = (int) ($row['complexity_level'] ?? 1); ?>
-                      <td class="text-center"><span class="custom-complexity-pill" title="<?= h(customOrderComplexityLabel($rowComplexityLevel, $customOrderComplexityOptions)) ?>"><?= h(customOrderComplexityLabel($rowComplexityLevel, $customOrderComplexityOptions)) ?></span></td>
+                      <?php $rowComplexityLevel = (int) ($row['complexity_level'] ?? 0); ?>
+                      <td class="text-center"><span class="custom-complexity-pill" data-custom-complexity-label title="<?= h(customOrderComplexityLabel($rowComplexityLevel, $customOrderComplexityOptions)) ?>"><?= h(customOrderComplexityLabel($rowComplexityLevel, $customOrderComplexityOptions)) ?></span></td>
                       <td class="text-center">
                         <?php
                         $rowProductionOrderId = (int) ($row['production_order_id'] ?? 0);
@@ -4838,14 +4821,12 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
         $customOrderAndCustomerNameCopy = trim($customDisplayNumber . ($customCustomerNameCopy !== '' ? ' ' . $customCustomerNameCopy : ''));
         $customOrderAndNickCopy = trim($customDisplayNumber . ($customSocialHandleCopy !== '' ? ' ' . $customSocialHandleCopy : ''));
         $customOfficialNumberLocked = customOrdersIsExported($selectedOrder);
+        $currentComplexityLevel = customOrdersComplexityLevel($selectedOrder['complexity_level'] ?? null);
+        $customGraphicsCanEdit = !$customOfficialNumberLocked && customOrdersCanEditAssignedGraphics((int) ($selectedOrder['assigned_employee_id'] ?? 0));
+        $customGraphicsComplexityForm = !$customOrdersCanManage && $customGraphicsCanEdit;
+        $complexityFormId = ($customGraphicsComplexityForm ? 'custom-graphics-complexity-form-' : 'custom-twin-header-form-') . (int) $selectedOrder['id'];
         $customExportDisabled = $customOfficialNumberLocked ? 'disabled data-custom-export-locked="1"' : '';
         $customExportFormAttr = $customOfficialNumberLocked ? 'data-custom-export-locked-form="1"' : '';
-        $customOrderItemNoteOnly = !$customOrdersCanManage && $customOrdersCanContribute
-          && !$customOfficialNumberLocked && $customOrdersCurrentUserId > 0
-          && (int) ($selectedOrder['assigned_employee_id'] ?? 0) === $customOrdersCurrentUserId;
-        if ($customOrderItemNoteOnly && empty($_SESSION['custom_order_item_note_csrf'])) {
-          $_SESSION['custom_order_item_note_csrf'] = bin2hex(random_bytes(32));
-        }
         $customOfficialNumberEditable = $customOrdersCanManage && $customOfficialNumber !== '' && !$customOfficialNumberLocked;
         $customHeaderHasInvalid = (bool) array_intersect_key($invalidFields, array_flip([
           'customer_name', 'social_handle', 'shipping_name', 'shipping_street', 'shipping_city',
@@ -4892,7 +4873,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                 </button>
               <?php endif; ?>
               <?php if ($customOrdersCanManage && trim((string) ($selectedOrder['official_order_number'] ?? '')) === '' && !$customOfficialNumberLocked): ?>
-                <button type="button" class="btn btn-outline-warning btn-sm custom-assign-official-number-btn" data-custom-order-id="<?= (int) $selectedOrder['id'] ?>" title="Choose an official number">
+                <button type="button" class="btn btn-outline-warning btn-sm custom-assign-official-number-btn" data-custom-order-id="<?= (int) $selectedOrder['id'] ?>" data-complexity-level="<?= $currentComplexityLevel ?>" title="Choose an official number">
                   <i class="fas fa-hashtag mr-1"></i>Assign Number
                 </button>
               <?php elseif ($customOrdersCanManage && (int) ($selectedOrder['production_order_id'] ?? 0) <= 0): ?>
@@ -4908,7 +4889,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                 </a>
               <?php endif; ?>
               <?php if ($customOrdersCanManage): ?>
-                <form method="post" action="scripts/custom_orders/duplicate_order.php" class="d-inline-flex align-items-center mb-0" onsubmit="return confirm('This will create a duplicate custom order with the next SO number. Continue?');">
+                <form method="post" action="scripts/custom_orders/duplicate_order.php" class="d-inline-flex align-items-center mb-0" <?= $currentComplexityLevel === 0 ? 'data-number-complexity-required="1"' : '' ?> onsubmit="return confirm('This will create a duplicate custom order with the next SO number. Continue?');">
                   <input type="hidden" name="custom_order_id" value="<?= (int) $selectedOrder['id'] ?>">
                   <button type="submit" class="btn btn-outline-light btn-sm" title="Duplicate custom order">
                     <i class="fas fa-copy mr-1"></i>Duplicate Order
@@ -4960,15 +4941,19 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                   <i class="fas fa-user-tag mr-1" aria-hidden="true"></i><?= h($customOwnerName !== '' ? $customOwnerName : 'Unassigned') ?>
                 </span>
               <?php endif; ?>
-              <?php $currentComplexityLevel = (int) ($selectedOrder['complexity_level'] ?? 1); if ($currentComplexityLevel <= 0) { $currentComplexityLevel = 1; } ?>
-              <select name="complexity_level" form="custom-twin-header-form-<?= (int) $selectedOrder['id'] ?>" class="form-control form-control-sm custom-complexity-control" title="Complexity Level" aria-label="Complexity Level" <?= $customExportDisabled ?> <?= $customOrdersCanManage ? '' : 'disabled' ?>>
-                <?php if (!isset($customOrderComplexityOptions[$currentComplexityLevel])): ?>
-                  <option value="<?= (int) $currentComplexityLevel ?>" selected><?= h(customOrderComplexityLabel($currentComplexityLevel, $customOrderComplexityOptions)) ?></option>
-                <?php endif; ?>
+              <select name="complexity_level" form="<?= h($complexityFormId) ?>" class="form-control form-control-sm custom-complexity-control" title="Complexity Level" aria-label="Complexity Level" <?= $customExportDisabled ?> <?= $customOrdersCanManage || $customGraphicsComplexityForm ? '' : 'disabled' ?> <?= $customGraphicsComplexityForm ? 'required' : '' ?>>
+                <option value="" <?= $currentComplexityLevel === 0 ? 'selected' : '' ?> disabled>— Select complexity —</option>
                 <?php foreach ($customOrderComplexityOptions as $level => $label): ?>
                   <option value="<?= (int) $level ?>" <?= $currentComplexityLevel === (int) $level ? 'selected' : '' ?>><?= h($label) ?></option>
                 <?php endforeach; ?>
               </select>
+              <?php if ($customGraphicsComplexityForm): ?>
+                <form method="post" action="scripts/custom_orders/save_order.php" id="<?= h($complexityFormId) ?>" class="mb-0" data-custom-graphics-complexity-form>
+                  <input type="hidden" name="custom_order_id" value="<?= (int) $selectedOrder['id'] ?>">
+                  <input type="hidden" name="complexity_only" value="1">
+                  <button type="submit" class="btn btn-outline-info btn-sm">Save Complexity</button>
+                </form>
+              <?php endif; ?>
               <button type="button" class="btn btn-outline-info btn-sm custom-activity-header-btn" data-toggle="modal" data-target="#custom-order-activity-modal-<?= (int) $selectedOrder['id'] ?>">
                 <i class="fas fa-history mr-1"></i>Activity
                 <span class="badge badge-info"><?= count((array) ($selectedOrder['activity'] ?? [])) ?></span>
@@ -5017,7 +5002,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                 <div class="custom-twin-edit-card">
                   <div class="custom-twin-edit-title">Edit order header</div>
                   <div class="custom-twin-edit-body">
-                    <form method="post" action="scripts/custom_orders/save_order.php" id="custom-twin-header-form-<?= (int) $selectedOrder['id'] ?>" data-scroll-target="#custom-order-accounting-panel">
+                    <form method="post" action="scripts/custom_orders/save_order.php" id="custom-twin-header-form-<?= (int) $selectedOrder['id'] ?>" data-scroll-target="#custom-order-accounting-panel" data-needs-official-number="<?= $customOfficialNumber === '' ? '1' : '0' ?>" data-complexity-level="<?= $currentComplexityLevel ?>">
                       <input type="hidden" name="custom_order_id" value="<?= (int) $selectedOrder['id'] ?>">
                       <input type="hidden" name="dead_order_flag" value="<?= (int) $selectedOrder['dead_order_flag'] ?>">
 
@@ -5291,6 +5276,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
             ?>
             <?php $currentBuilderType = $editItem ? strtoupper((string) ($editItem['item_type_code'] ?? '')) : $builderType; ?>
             <?php $currentBuilderDepartment = customOrdersItemTypeToDepartment($currentBuilderType); ?>
+            <?php $editingAssignedGraphics = !$customOrdersCanManage && $customGraphicsCanEdit && $editItem && $currentBuilderType === 'G'; ?>
             <?php $currentBuilderSubcategory = $currentBuilderDepartment === 'G' ? customOrdersGraphicsSubcategoryFromItemData((string) ($editInternalOptions['_subcat'] ?? ''), (string) ($editItem['custom_label'] ?? ''), (string) ($editItem['sku'] ?? '')) : ''; ?>
             <?php $builderTitleValue = $editItem ? (string) ($editItem['title'] ?? '') : ($currentBuilderType === 'F' ? 'Fitting' : ''); ?>
             <?php $builderUnitPriceValue = $editItem ? ($editItem['unit_price'] ?? 0) : ($currentBuilderType === 'F' ? '39.90' : 0); ?>
@@ -5308,7 +5294,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
               $builderStatusDefinitions[$builderCurrentStatus] = ['label' => str_replace('_', ' ', $builderCurrentStatus), 'color' => '#6c757d'];
             }
             ?>
-            <form method="post" action="scripts/custom_orders/save_item.php" class="custom-inline-item-edit-form custom-add-item-form" data-scroll-target="#custom-order-builder-panel" <?= $customExportFormAttr ?>>
+            <form method="post" action="scripts/custom_orders/save_item.php" class="custom-inline-item-edit-form custom-add-item-form" data-scroll-target="#custom-order-builder-panel" <?= $editingAssignedGraphics ? 'data-custom-assigned-graphics-form' : '' ?> <?= $customExportFormAttr ?>>
               <input type="hidden" name="custom_order_id" value="<?= (int) $selectedOrder['id'] ?>">
               <input type="hidden" name="custom_item_id" value="<?= (int) ($editItem['id'] ?? 0) ?>">
               <input type="hidden" name="inline_edit" value="1">
@@ -5316,7 +5302,8 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                 <div class="custom-builder-picker">
                   <div class="custom-builder-picker-label">
                     <label>Product Type<?= customOrderHelp('item_type_code') ?></label>
-                    <select name="item_type_code" class="form-control form-control-sm custom-item-type-select" <?= $customExportDisabled ?>>
+                    <?php if ($editingAssignedGraphics): ?><input type="hidden" name="item_type_code" value="G"><?php endif; ?>
+                    <select name="item_type_code" class="form-control form-control-sm custom-item-type-select" <?= $editingAssignedGraphics ? 'disabled' : $customExportDisabled ?>>
                       <option value="">Select product type...</option>
                       <?php foreach ($allowedTypes as $code => $label): ?><option value="<?= h($code) ?>" <?= ($currentBuilderType === $code) ? 'selected' : '' ?>><?= h($label) ?></option><?php endforeach; ?>
                     </select>
@@ -5375,15 +5362,17 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                           </td>
                           <td style="min-width:220px;">
                             <?php $builderCategoryInfo = trim((string) ($builderCategoryFields['category_info'] ?? '')); ?>
-                            <input type="hidden" name="category_info" value="<?= h($builderCategoryInfo) ?>">
-                            <input type="hidden" name="category_brand" value="<?= h($builderCategoryFields['category_brand'] ?? '') ?>">
-                            <input type="hidden" name="category_model" value="<?= h($builderCategoryFields['category_model'] ?? '') ?>">
-                            <input type="hidden" name="category_year_range" value="<?= h($builderCategoryFields['category_year_range'] ?? '') ?>">
-                            <input type="hidden" name="category_modelcode" value="<?= h($builderCategoryFields['category_modelcode'] ?? '') ?>">
-                            <button type="button" class="btn btn-sm btn-outline-info custom-category-info-trigger<?= $builderCategoryInfo === '' ? ' is-empty' : '' ?>" title="Select or change Brand, Model, Year range and Model Code" <?= $customExportDisabled ?>>
-                              <span class="custom-category-info-text"><?= h($builderCategoryInfo !== '' ? $builderCategoryInfo : 'Select Brand / Model / Year / Model Code') ?></span>
-                              <i class="fas fa-chevron-right" aria-hidden="true"></i>
-                            </button>
+                            <div data-bike-category-picker <?= isset(GRAPHICS_DESCRIPTION_SUBCATEGORIES[$currentBuilderSubcategory]) ? 'hidden' : '' ?>>
+                              <input type="hidden" name="category_info" value="<?= h($builderCategoryInfo) ?>">
+                              <input type="hidden" name="category_brand" value="<?= h($builderCategoryFields['category_brand'] ?? '') ?>">
+                              <input type="hidden" name="category_model" value="<?= h($builderCategoryFields['category_model'] ?? '') ?>">
+                              <input type="hidden" name="category_year_range" value="<?= h($builderCategoryFields['category_year_range'] ?? '') ?>">
+                              <input type="hidden" name="category_modelcode" value="<?= h($builderCategoryFields['category_modelcode'] ?? '') ?>">
+                              <button type="button" class="btn btn-sm btn-outline-info custom-category-info-trigger<?= $builderCategoryInfo === '' ? ' is-empty' : '' ?>" title="Select or change Brand, Model, Year range and Model Code" <?= $customExportDisabled ?>>
+                                <span class="custom-category-info-text"><?= h($builderCategoryInfo !== '' ? $builderCategoryInfo : 'Select Brand / Model / Year / Model Code') ?></span>
+                                <i class="fas fa-chevron-right" aria-hidden="true"></i>
+                              </button>
+                            </div>
                             <div class="custom-existing-item-upsell-edit">
                               <div class="form-check mb-0">
                                 <input class="form-check-input" type="checkbox" name="is_upsell" id="is_upsell" value="1" <?= (int) ($editItem['is_upsell'] ?? 0) === 1 ? 'checked' : '' ?> <?= $customExportDisabled ?>>
@@ -5435,28 +5424,19 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                           <?php foreach ($subcatScopes as $subcatScope): ?>
                             <?php
                             $filteredDefinitions = customOrdersFilterSpecDefinitionsForBuilder($definitions, $departmentCode, (string) $subcatScope);
-                            $departmentMainFields = [];
-                            $departmentTextFields = [];
-                            foreach ($filteredDefinitions as $definition) {
-                              if (customOrderBuilderDefinitionIsTextarea($definition)) {
-                                $departmentTextFields[] = $definition;
-                              } else {
-                                $departmentMainFields[] = $definition;
-                              }
-                            }
                             $rowVisible = $currentBuilderDepartment === $departmentCode;
                             if ($rowVisible && $departmentCode === 'G') {
                               $rowVisible = (string) $currentBuilderSubcategory === (string) $subcatScope;
                             }
                             ?>
 
-                            <?php if (!empty($departmentMainFields)): ?>
+                            <?php if ($filteredDefinitions): ?>
                               <tr class="g-item-options-row <?= $currentBuilderType !== '' ? 'item-type-' . h($currentBuilderType) : '' ?> custom-item-spec-group" data-builder-row data-department="<?= h($departmentCode) ?>" data-subcategory="<?= h((string) $subcatScope) ?>" <?= $rowVisible ? '' : 'hidden' ?>>
                                 <td colspan="99">
                                   <div class="g-options-bar">
-                                    <?php foreach ($departmentMainFields as $definition): ?>
+                                    <?php foreach ($filteredDefinitions as $definition): ?>
                                       <label class="product-spec-label">
-                                        <span class="product-spec-label-title"><?= h(customOrderBuilderSpecLabel($departmentCode, $definition)) ?></span>
+                                        <span class="product-spec-label-title"><?= h($definition['label']) ?></span>
                                         <?= customOrderRenderSpecFieldInput($conn, $definition, $editOptions, $selectedOrder) ?>
                                       </label>
                                     <?php endforeach; ?>
@@ -5465,17 +5445,10 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                               </tr>
                             <?php endif; ?>
 
-                            <?php if (!empty($departmentTextFields)): ?>
+                            <?php if (isset(GRAPHICS_DESCRIPTION_SUBCATEGORIES[$subcatScope])): ?>
                               <tr class="g-item-options-row <?= $currentBuilderType !== '' ? 'item-type-' . h($currentBuilderType) : '' ?> custom-item-spec-group" data-builder-row data-department="<?= h($departmentCode) ?>" data-subcategory="<?= h((string) $subcatScope) ?>" <?= $rowVisible ? '' : 'hidden' ?>>
                                 <td colspan="99">
-                                  <div class="g-options-bar">
-                                    <?php foreach ($departmentTextFields as $definition): ?>
-                                      <label class="product-spec-label">
-                                        <span class="product-spec-label-title"><?= h(customOrderBuilderSpecLabel($departmentCode, $definition)) ?></span>
-                                        <?= customOrderRenderSpecFieldInput($conn, $definition, $editOptions, $selectedOrder) ?>
-                                      </label>
-                                    <?php endforeach; ?>
-                                  </div>
+                                  <?= renderProductSpecProductionDescription((string) ($editOptions[PRODUCT_SPEC_PRODUCTION_DESCRIPTION_KEY] ?? ''), $customOfficialNumberLocked) ?>
                                 </td>
                               </tr>
                             <?php endif; ?>
@@ -5514,15 +5487,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                   $itemDepartment,
                   $itemSubcategory
                 );
-                $itemMainDefinitions = [];
-                $itemTextDefinitions = [];
-                foreach ($itemDefinitions as $itemDefinition) {
-                  if (customOrderBuilderDefinitionIsTextarea($itemDefinition)) {
-                    $itemTextDefinitions[] = $itemDefinition;
-                  } else {
-                    $itemMainDefinitions[] = $itemDefinition;
-                  }
-                }
+                $itemDescriptionJob = isset(GRAPHICS_DESCRIPTION_SUBCATEGORIES[$itemSubcategory]);
                 $itemCategoryFields = customOrdersCategoryFieldsFromOptions($itemOptions);
                 $itemCategoryInfo = trim((string) ($itemCategoryFields['category_info'] ?? ''));
                 $itemStatusDefinitions = customOrdersItemStatusDefinitions($conn, $item, true);
@@ -5533,10 +5498,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                 $itemModalId = 'custom-item-modal-' . (int) $item['id'];
                 $itemEditFormId = 'custom-item-inline-edit-' . (int) $item['id'];
                 $itemDeleteFormId = 'custom-item-inline-delete-' . (int) $item['id'];
-                $itemNoteOnly = $customOrderItemNoteOnly && (bool) array_filter(
-                  array_merge($itemMainDefinitions, $itemTextDefinitions),
-                  static function (array $definition): bool { return ($definition['source_key'] ?? '') === 'my-item-note'; }
-                );
+                $graphicsItemEditable = $customGraphicsCanEdit && $itemTypeCode === 'G';
                 $itemAssignment = is_array($item['assignment'] ?? null) ? $item['assignment'] : null;
                 $itemAssignmentEmployeeId = (int) ($itemAssignment['employee_id'] ?? 0);
                 $itemAssignmentName = trim((string) ($itemAssignment['employee_name'] ?? ''));
@@ -5549,10 +5511,9 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                 }
                 $itemAssignmentInitials = mb_substr($itemAssignmentInitials, 0, 2);
                 ?>
-                <form method="post" action="scripts/custom_orders/<?= $itemNoteOnly ? 'save_item_note.php' : 'save_item.php' ?>" id="<?= h($itemEditFormId) ?>" class="mb-0 custom-inline-item-edit-form" data-scroll-target="#custom-order-builder-panel" <?= $itemNoteOnly ? 'data-custom-item-note-only="1"' : '' ?> <?= $customExportFormAttr ?>>
+                <form method="post" action="scripts/custom_orders/save_item.php" id="<?= h($itemEditFormId) ?>" class="mb-0 custom-inline-item-edit-form" data-scroll-target="#custom-order-builder-panel" <?= $graphicsItemEditable ? 'data-custom-assigned-graphics-form' : '' ?> <?= $customExportFormAttr ?>>
                   <input type="hidden" name="custom_order_id" value="<?= (int) $selectedOrder['id'] ?>">
                   <input type="hidden" name="custom_item_id" value="<?= (int) $item['id'] ?>">
-                  <?php if ($itemNoteOnly): ?><input type="hidden" name="csrf_token" value="<?= h($_SESSION['custom_order_item_note_csrf']) ?>"><?php endif; ?>
                   <input type="hidden" name="item_type_code" value="<?= h($itemTypeCode) ?>">
                   <input type="hidden" name="inline_edit" value="1">
                   <?php if ($itemDepartment === 'G'): ?><input type="hidden" name="graphics_subcategory" value="<?= h($itemSubcategory) ?>"><?php endif; ?>
@@ -5588,17 +5549,24 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                               <?php endif; ?>
                             </span>
                           </td>
-                          <td class="text-center" style="width:46px;"><span class="custom-builder-type-badge"><?= h($itemTypeCode) ?></span></td>
+                          <td class="text-center" style="width:46px;">
+                            <span class="custom-builder-type-badge"><?= h($itemTypeCode) ?></span>
+                            <?php if ($itemDescriptionJob): ?><div class="small mt-1"><?= h($graphicsSubcategoryLabels[$itemSubcategory]) ?></div><?php endif; ?>
+                          </td>
                           <td style="min-width:280px;">
                             <input type="text" name="title" class="form-control form-control-sm mb-1" value="<?= h($item['title']) ?>" placeholder="Product name" required <?= $customExportDisabled ?>>
                             <div class="custom-existing-item-meta-edit">
                               <input name="sku" class="form-control form-control-sm" value="<?= h($item['sku'] ?: 'MANUAL') ?>" placeholder="SKU" <?= $customExportDisabled ?>>
                               <input name="custom_label" class="form-control form-control-sm" value="<?= h($item['custom_label']) ?>" placeholder="Custom label" <?= $customExportDisabled ?>>
                             </div>
+                            <?php if ($graphicsItemEditable && !$customOrdersCanManage): ?>
+                              <a class="btn btn-xs btn-outline-info mt-1" href="<?= h(customOrderBuildUrl((int) $selectedOrder['id'], ['edit_item_id' => (int) $item['id'], 'detail' => '1'])) ?>#custom-order-builder-panel">Edit graphics specifications</a>
+                            <?php endif; ?>
                           </td>
                           <td style="width:72px;"><input type="number" min="1" name="qty" class="form-control form-control-sm" value="<?= (int) $item['qty'] ?>" <?= $customExportDisabled ?>></td>
                           <td style="width:92px;"><input type="number" step="0.01" name="unit_price" class="form-control form-control-sm" value="<?= number_format((float) $item['unit_price'], 2, '.', '') ?>" <?= $customExportDisabled ?>></td>
                           <td style="min-width:220px;">
+                            <?php if (!$itemDescriptionJob): ?>
                             <input type="hidden" name="category_info" value="<?= h($itemCategoryInfo) ?>">
                             <input type="hidden" name="category_brand" value="<?= h($itemCategoryFields['category_brand'] ?? '') ?>">
                             <input type="hidden" name="category_model" value="<?= h($itemCategoryFields['category_model'] ?? '') ?>">
@@ -5608,6 +5576,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                               <span class="custom-category-info-text"><?= h($itemCategoryInfo !== '' ? $itemCategoryInfo : 'Select Brand / Model / Year / Model Code') ?></span>
                               <i class="fas fa-chevron-right" aria-hidden="true"></i>
                             </button>
+                            <?php endif; ?>
                             <div class="custom-existing-item-upsell-edit">
                               <div class="form-check mb-0"><input class="form-check-input" type="checkbox" name="is_upsell" id="inline-upsell-<?= (int) $item['id'] ?>" value="1" <?= (int) $item['is_upsell'] === 1 ? 'checked' : '' ?> <?= $customExportDisabled ?>><label class="form-check-label" for="inline-upsell-<?= (int) $item['id'] ?>">Upsell<?= customOrderHelp('item_is_upsell') ?></label></div>
                             </div>
@@ -5630,26 +5599,24 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                             <input type="date" class="form-control form-control-sm" disabled>
                           </td>
                           <td class="text-center" style="width:58px;">
-                            <button type="submit" class="btn btn-xs btn-outline-success" <?= $itemNoteOnly ? 'data-custom-item-note-save="1"' : '' ?> <?= $customExportDisabled ?>><?= $itemNoteOnly ? 'Save note' : 'Save' ?></button>
+                            <button type="submit" class="btn btn-xs btn-outline-success" <?= $customExportDisabled ?>>Save</button>
                           </td>
                           <td class="text-center" style="width:62px;">
                             <?php if ($customOrdersCanDeleteItems): ?><button type="submit" form="<?= h($itemDeleteFormId) ?>" class="btn btn-xs btn-outline-danger" <?= $customExportDisabled ?>>Delete</button><?php else: ?><button type="button" class="btn btn-xs btn-outline-danger" disabled title="No permission to delete custom order items">Delete</button><?php endif; ?>
                           </td>
                         </tr>
 
-                        <?php if ($itemMainDefinitions): ?>
+                        <?php if ($itemDefinitions): ?>
                           <tr class="g-item-options-row item-type-<?= h($itemTypeCode) ?>">
                             <td colspan="99"><div class="g-options-bar">
-                              <?php foreach ($itemMainDefinitions as $itemDefinition): ?><label class="product-spec-label"><span class="product-spec-label-title"><?= h(customOrderBuilderSpecLabel($itemDepartment, $itemDefinition)) ?></span><?= customOrderRenderSpecFieldInput($conn, $itemDefinition, $itemOptions, $selectedOrder, '', '', $itemNoteOnly) ?></label><?php endforeach; ?>
+                              <?php foreach ($itemDefinitions as $itemDefinition): ?><label class="product-spec-label"><span class="product-spec-label-title"><?= h($itemDefinition['label']) ?></span><?= customOrderRenderSpecFieldInput($conn, $itemDefinition, $itemOptions, $selectedOrder) ?></label><?php endforeach; ?>
                             </div></td>
                           </tr>
                         <?php endif; ?>
 
-                        <?php if ($itemTextDefinitions): ?>
+                        <?php if ($itemDescriptionJob): ?>
                           <tr class="g-item-options-row item-type-<?= h($itemTypeCode) ?>">
-                            <td colspan="99"><div class="g-options-bar">
-                              <?php foreach ($itemTextDefinitions as $itemDefinition): ?><label class="product-spec-label"><span class="product-spec-label-title"><?= h(customOrderBuilderSpecLabel($itemDepartment, $itemDefinition)) ?></span><?= customOrderRenderSpecFieldInput($conn, $itemDefinition, $itemOptions, $selectedOrder, '', '', $itemNoteOnly) ?></label><?php endforeach; ?>
-                            </div></td>
+                            <td colspan="99"><?= renderProductSpecProductionDescription((string) ($itemOptions[PRODUCT_SPEC_PRODUCTION_DESCRIPTION_KEY] ?? ''), $customOfficialNumberLocked) ?></td>
                           </tr>
                         <?php endif; ?>
                       </tbody>
@@ -5669,12 +5636,16 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
               <?php $modalItemTypeCode = strtoupper(trim((string) ($item['item_type_code'] ?? ''))); ?>
               <?php $itemOptions = json_decode((string) ($item['options_json'] ?? ''), true) ?: []; ?>
               <?php $itemCategoryInfo = trim((string) (customOrdersCategoryFieldsFromOptions($itemOptions)['category_info'] ?? '')); ?>
-              <?php $itemOptionGroups = customOrderItemOptionGroups(
+              <?php
+              $modalSubcategory = $modalItemTypeCode === 'G' ? ordersResolveGraphicsSubcategory($item) : '';
+              $modalDescriptionJob = isset(GRAPHICS_DESCRIPTION_SUBCATEGORIES[$modalSubcategory]);
+              $itemSpecificationRows = customOrderItemSpecificationRows(
                 $conn,
-                (string) ($item['item_type_code'] ?? ''),
+                $modalItemTypeCode,
                 $itemOptions,
-                $itemSubcategory
-              ); ?>
+                $modalSubcategory
+              );
+              ?>
               <?php $itemModalId = 'custom-item-modal-' . (int) $item['id']; ?>
               <div class="modal fade custom-item-modal item-type-<?= h($modalItemTypeCode) ?>" id="<?= h($itemModalId) ?>" tabindex="-1" role="dialog"
                 aria-hidden="true">
@@ -5688,7 +5659,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                         </h5>
                         <div class="modal-subtitle">
                           <span class="custom-item-type-chip"><?= h($modalItemTypeCode !== '' ? $modalItemTypeCode : '-') ?></span>
-                          <span>Custom item detail</span>
+                          <span><?= h($modalDescriptionJob ? $graphicsSubcategoryLabels[$modalSubcategory] : 'Custom item detail') ?></span>
                         </div>
                       </div>
                       <button type="button" class="close text-white" data-dismiss="modal" aria-label="Close">
@@ -5728,18 +5699,20 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                               <div class="custom-item-detail-label">Custom label</div>
                               <div class="custom-item-detail-value"><?= h($item['custom_label'] ?: '-') ?></div>
                             </div>
-                            <div class="custom-item-detail-row is-full">
-                              <div class="custom-item-detail-label">Category info</div>
-                              <div class="custom-item-detail-value"><?= h($itemCategoryInfo ?: '-') ?></div>
-                            </div>
-                            <div class="custom-item-detail-row">
-                              <div class="custom-item-detail-label">Rider name</div>
-                              <div class="custom-item-detail-value"><?= h((string) ($itemOptions['name'] ?? '-')) ?></div>
-                            </div>
-                            <div class="custom-item-detail-row">
-                              <div class="custom-item-detail-label">Rider number</div>
-                              <div class="custom-item-detail-value"><?= h((string) ($itemOptions['number'] ?? '-')) ?></div>
-                            </div>
+                            <?php if (!$modalDescriptionJob): ?>
+                              <div class="custom-item-detail-row is-full">
+                                <div class="custom-item-detail-label">Category info</div>
+                                <div class="custom-item-detail-value"><?= h($itemCategoryInfo ?: '-') ?></div>
+                              </div>
+                              <div class="custom-item-detail-row">
+                                <div class="custom-item-detail-label">Rider name</div>
+                                <div class="custom-item-detail-value"><?= h((string) ($itemOptions['name'] ?? '-')) ?></div>
+                              </div>
+                              <div class="custom-item-detail-row">
+                                <div class="custom-item-detail-label">Rider number</div>
+                                <div class="custom-item-detail-value"><?= h((string) ($itemOptions['number'] ?? '-')) ?></div>
+                              </div>
+                            <?php endif; ?>
                           </div>
                         </div>
 
@@ -5758,8 +5731,8 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                         <div class="custom-item-section">
                           <div class="custom-item-section-title"><i class="fas fa-sliders-h" aria-hidden="true"></i><span>Specification</span></div>
                           <div class="custom-item-detail-grid">
-                            <?php if (!empty($itemOptionGroups['spec_rows'])): ?>
-                              <?php foreach ($itemOptionGroups['spec_rows'] as $specRow): ?>
+                            <?php if ($itemSpecificationRows): ?>
+                              <?php foreach ($itemSpecificationRows as $specRow): ?>
                                 <div class="custom-item-detail-row">
                                   <div class="custom-item-detail-label"><?= h((string) ($specRow['label'] ?? '')) ?></div>
                                   <div class="custom-item-detail-value"><?= h((string) ($specRow['value'] ?? '-')) ?></div>
@@ -5774,19 +5747,12 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                           </div>
                         </div>
 
-                        <div class="custom-item-section">
-                          <div class="custom-item-section-title"><i class="fas fa-sticky-note" aria-hidden="true"></i><span>Notes</span></div>
-                          <?php if (!empty($itemOptionGroups['note_rows'])): ?>
-                            <?php foreach ($itemOptionGroups['note_rows'] as $noteRow): ?>
-                              <div class="custom-item-note-box mb-2">
-                                <strong><?= h((string) ($noteRow['label'] ?? '')) ?>:</strong><br>
-                                <?= customOrderFormatMultiline((string) ($noteRow['value'] ?? '-')) ?>
-                              </div>
-                            <?php endforeach; ?>
-                          <?php else: ?>
-                            <div class="custom-item-note-box">-</div>
-                          <?php endif; ?>
-                        </div>
+                        <?php if ($modalDescriptionJob): ?>
+                          <div class="custom-item-section">
+                            <div class="custom-item-section-title"><i class="fas fa-pen" aria-hidden="true"></i><span>Production description</span></div>
+                            <div class="custom-item-note-box"><?= customOrderFormatMultiline((string) ($itemOptions[PRODUCT_SPEC_PRODUCTION_DESCRIPTION_KEY] ?? '')) ?></div>
+                          </div>
+                        <?php endif; ?>
                       </div>
                     </div>
                     <div class="modal-footer">
@@ -6121,6 +6087,8 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
     var customOrdersHighlightStorageKey = 'custom-orders-highlight:' + window.location.pathname;
     var customBuilderStatusMap = <?= json_encode($customBuilderStatusMap, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE) ?>;
     var customOrdersCanManage = <?= $customOrdersCanManage ? 'true' : 'false' ?>;
+    var customOrderComplexityOptions = <?= json_encode($customOrderComplexityOptions) ?>;
+    var customOrderDescriptionSubcategories = <?= json_encode(array_keys(GRAPHICS_DESCRIPTION_SUBCATEGORIES)) ?>;
     var customOrdersCanDeleteItems = <?= $customOrdersCanDeleteItems ? 'true' : 'false' ?>;
     var customItemWorkflowStatusEnabled = false;
     var customOrdersHelpLang = <?= json_encode($customOrderHelpLang === 'en' ? 'en' : 'sk', JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
@@ -6207,15 +6175,26 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
       var orderIdInput = form.querySelector('input[name="custom_order_id"]');
       var prefixSelect = form.querySelector('select[name="official_prefix"]');
       var numberInput = form.querySelector('input[name="official_sequence_value"]');
+      var complexityGroup = form.querySelector('[data-official-number-complexity]');
+      var complexitySelect = form.querySelector('select[name="number_complexity_level"]');
       var preview = form.querySelector('[data-official-number-preview]');
       var warning = form.querySelector('[data-official-number-warning]');
       var confirmButton = form.querySelector('[data-official-number-confirm]');
       var requestVersion = 0;
       var inputTimer = 0;
+      var selectedInHeader = '';
 
       function setWarning(message) {
         warning.textContent = message || '';
         warning.hidden = !message;
+      }
+
+      function updateComplexityField() {
+        var required = prefixSelect.value === 'SO' && !Number(form.dataset.complexityLevel);
+        complexityGroup.hidden = !required || !!selectedInHeader;
+        complexitySelect.disabled = !required;
+        complexitySelect.required = required;
+        confirmButton.disabled = form.dataset.numberAvailable !== '1' || (required && !complexitySelect.value);
       }
 
       function setChecking() {
@@ -6258,7 +6237,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
               return;
             }
             form.dataset.numberAvailable = '1';
-            confirmButton.disabled = false;
+            updateComplexityField();
             setWarning('');
           })
           .catch(function (error) {
@@ -6276,9 +6255,15 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
         event.preventDefault();
         event.stopPropagation();
         orderIdInput.value = button.getAttribute('data-custom-order-id') || '0';
+        form.dataset.complexityLevel = button.dataset.complexityLevel || '0';
+        var headerForm = document.getElementById('custom-twin-header-form-' + orderIdInput.value);
+        var headerComplexity = headerForm && headerForm.elements.namedItem('complexity_level');
+        selectedInHeader = headerComplexity && !headerComplexity.disabled ? headerComplexity.value : '';
         prefixSelect.value = 'SO';
         numberInput.value = '';
+        complexitySelect.value = selectedInHeader;
         form.dataset.numberAvailable = '0';
+        updateComplexityField();
         checkNumber(true);
         if (window.jQuery && window.jQuery.fn && window.jQuery.fn.modal) {
           window.jQuery(modal).modal('show');
@@ -6287,8 +6272,10 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
 
       prefixSelect.addEventListener('change', function () {
         numberInput.value = '';
+        updateComplexityField();
         checkNumber(true);
       });
+      complexitySelect.addEventListener('change', updateComplexityField);
       numberInput.addEventListener('input', function () {
         window.clearTimeout(inputTimer);
         setChecking();
@@ -6315,7 +6302,68 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
         if (form.dataset.numberAvailable !== '1') {
           event.preventDefault();
           checkNumber(false);
+        } else if (complexitySelect.required && !complexitySelect.value) {
+          event.preventDefault();
+          complexitySelect.focus();
         }
+      });
+    }
+
+    function promptCustomOrderComplexity() {
+      var modal = document.getElementById('custom-order-complexity-modal');
+      if (!modal || !window.jQuery || !window.jQuery.fn.modal) return Promise.resolve('');
+
+      return new Promise(function (resolve) {
+        var form = modal.querySelector('form');
+        var select = form.querySelector('select');
+        var closeButtons = modal.querySelectorAll('[data-close-complexity-modal]');
+        var selection = '';
+        var $modal = window.jQuery(modal);
+        function closeModal() { $modal.modal('hide'); }
+        select.value = '';
+        closeButtons.forEach(function (button) { button.addEventListener('click', closeModal); });
+        form.onsubmit = function (event) {
+          event.preventDefault();
+          if (!select.value) return;
+          selection = select.value;
+          $modal.modal('hide');
+        };
+        $modal.one('shown.bs.modal', function () { select.focus(); });
+        $modal.one('hidden.bs.modal', function () {
+          form.onsubmit = null;
+          closeButtons.forEach(function (button) { button.removeEventListener('click', closeModal); });
+          resolve(selection);
+        });
+        $modal.modal('show');
+      });
+    }
+
+    function initializeCustomNumberComplexityForms(root) {
+      root.querySelectorAll('form[data-needs-official-number], form[data-number-complexity-required]').forEach(function (form) {
+        if (form.dataset.numberComplexityBound === '1') return;
+        form.dataset.numberComplexityBound = '1';
+        form.addEventListener('submit', function (event) {
+          var status = form.elements.namedItem('status');
+          var complexity = form.elements.namedItem('complexity_level');
+          var needsComplexity = form.dataset.numberComplexityRequired === '1' || (
+            form.dataset.needsOfficialNumber === '1' && status && status.value === 'DRAFT_X'
+            && !Number(form.dataset.complexityLevel) && !(complexity && complexity.value)
+          );
+          if (!needsComplexity || form.elements.namedItem('number_complexity_level')) return;
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          var submitter = event.submitter;
+          promptCustomOrderComplexity().then(function (level) {
+            if (!level) return;
+            var input = document.createElement('input');
+            input.type = 'hidden';
+            input.name = 'number_complexity_level';
+            input.value = level;
+            form.appendChild(input);
+            form.requestSubmit(submitter || undefined);
+            input.remove();
+          });
+        }, true);
       });
     }
 
@@ -6341,15 +6389,14 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
 
       root.querySelectorAll('form[action^="scripts/custom_orders/"]').forEach(function (form) {
         var action = String(form.getAttribute('action') || '').toLowerCase();
+        if (!form.hasAttribute('data-custom-export-locked-form') && (
+          form.hasAttribute('data-custom-assigned-graphics-form') || form.hasAttribute('data-custom-graphics-complexity-form')
+        )) return;
         if (action.endsWith('/save_note.php') || action.endsWith('/edit_note.php') || action.endsWith('/delete_note.php') || action.endsWith('/take_item.php')) return;
         if (customOrdersCanDeleteItems && action.endsWith('/delete_item.php')) return;
 
-        var noteOnly = action.endsWith('/save_item_note.php')
-          && form.dataset.customItemNoteOnly === '1' && !form.hasAttribute('data-custom-export-locked-form');
         form.classList.add('custom-orders-readonly-form');
         form.querySelectorAll('input, select, textarea, button').forEach(function (control) {
-          if (noteOnly && (['custom_order_id', 'custom_item_id', 'inline_edit', 'csrf_token', 'scrub_note'].indexOf(control.name) >= 0
-              || control.hasAttribute('data-custom-item-note-save'))) return;
           if (action.endsWith('/save_order.php') && String(control.getAttribute('name') || '') === 'custom_order_id') return;
           if (control.classList.contains('btn-copy-inline')) return;
           if (control.classList.contains('custom-item-take-btn')) return;
@@ -6548,7 +6595,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
       root.querySelectorAll('[data-custom-inline-status-select]').forEach(function (select) {
         if (select.dataset.inlineStatusBound === '1') return;
         select.dataset.inlineStatusBound = '1';
-        select.addEventListener('change', function (event) {
+        select.addEventListener('change', async function (event) {
           event.preventDefault();
           event.stopPropagation();
 
@@ -6558,6 +6605,17 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
           if (!orderId || nextStatus === '' || nextStatus === previousStatus) {
             select.value = previousStatus;
             return;
+          }
+
+          var numberComplexity = '';
+          if (nextStatus === 'DRAFT_X' && select.dataset.needsOfficialNumber === '1' && !Number(select.dataset.complexityLevel)) {
+            select.disabled = true;
+            numberComplexity = await promptCustomOrderComplexity();
+            select.disabled = false;
+            if (!numberComplexity) {
+              select.value = previousStatus;
+              return;
+            }
           }
 
           var cell = select.closest('[data-custom-inline-status-cell]');
@@ -6570,6 +6628,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
           var formData = new FormData();
           formData.append('custom_order_id', String(orderId));
           formData.append('status', nextStatus);
+          if (numberComplexity) formData.append('number_complexity_level', numberComplexity);
 
           fetch('scripts/custom_orders/update_status.php', {
             method: 'POST',
@@ -6608,16 +6667,31 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
 
               var row = document.querySelector('.custom-order-table-row[data-order-id="' + orderId + '"]');
               if (row && payload.official_order_number) {
+                select.dataset.needsOfficialNumber = '0';
                 var numberLabel = row.querySelector('[data-custom-order-number-label]');
                 var numberMeta = row.querySelector('[data-custom-order-number-meta]');
                 if (numberLabel) numberLabel.textContent = payload.official_order_number;
                 if (numberMeta && payload.internal_code) numberMeta.textContent = payload.internal_code;
               }
+              if (payload.complexity_level) {
+                select.dataset.complexityLevel = String(payload.complexity_level);
+                var complexityLabel = row && row.querySelector('[data-custom-complexity-label]');
+                var complexityText = customOrderComplexityOptions[payload.complexity_level];
+                if (complexityLabel && complexityText) {
+                  complexityLabel.textContent = complexityText;
+                  complexityLabel.title = complexityText;
+                }
+              }
 
               var detailForm = document.getElementById('custom-twin-header-form-' + orderId);
               if (detailForm) {
-                var detailStatus = detailForm.querySelector('select[name="status"]');
+                var detailStatus = detailForm.elements.namedItem('status');
                 if (detailStatus) detailStatus.value = savedStatus;
+                if (payload.official_order_number) detailForm.dataset.needsOfficialNumber = '0';
+                if (payload.complexity_level) detailForm.dataset.complexityLevel = String(payload.complexity_level);
+                var graphicsComplexityForm = document.getElementById('custom-graphics-complexity-form-' + orderId);
+                var detailComplexity = (graphicsComplexityForm || detailForm).elements.namedItem('complexity_level');
+                if (detailComplexity && !detailComplexity.value && payload.complexity_level) detailComplexity.value = String(payload.complexity_level);
               }
             })
             .catch(function (error) {
@@ -6890,12 +6964,20 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
         subcategory = '';
       }
 
+      var categoryPicker = form.querySelector('[data-bike-category-picker]');
+      if (categoryPicker) categoryPicker.hidden = customOrderDescriptionSubcategories.indexOf(subcategory) !== -1;
+
+      var formLocked = form.classList.contains('custom-orders-readonly-form') || form.hasAttribute('data-custom-export-locked-form');
+
       form.querySelectorAll('.custom-item-spec-group').forEach(function (group) {
         var visible = !!department && group.getAttribute('data-department') === department;
         if (visible && department === 'G') {
           visible = String(group.getAttribute('data-subcategory') || '').toUpperCase() === subcategory;
         }
         group.hidden = !visible;
+        group.querySelectorAll('input, select, textarea').forEach(function (control) {
+          control.disabled = !visible || formLocked || control.hasAttribute('data-custom-export-locked');
+        });
       });
 
       form.querySelectorAll('[data-builder-row]').forEach(function (row) {
@@ -6916,6 +6998,8 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
     function customOrderItemTypeNeedsCategoryWarning(form) {
       var field = form.querySelector('[name="item_type_code"]');
       var typeCode = String(field ? field.value : '').toUpperCase();
+      var subcategory = form.querySelector('[name="graphics_subcategory"]');
+      if (typeCode === 'G' && subcategory && customOrderDescriptionSubcategories.indexOf(subcategory.value) !== -1) return false;
       return ['G', 'P', 'S', 'F'].indexOf(typeCode) !== -1;
     }
 
@@ -7918,7 +8002,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
         form.dataset.inlineSaveBound = '1';
         form.addEventListener('submit', function (event) {
           event.preventDefault();
-          if (form.dataset.customItemNoteOnly !== '1' && !confirmCustomOrderMissingCategoryInfo(form)) return;
+          if (!confirmCustomOrderMissingCategoryInfo(form)) return;
           var saveButton = form.querySelector('button[type="submit"]');
           var originalText = saveButton ? saveButton.textContent : 'Save';
           if (saveButton) {
@@ -7988,6 +8072,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
       initializeCustomCountryState(root);
       initializeCustomBillingSame(root);
       initializeCustomOfficialNumberEditors(root);
+      initializeCustomNumberComplexityForms(root);
       initializeCustomDetailRefreshForms(root);
       initializeCustomInlineStatusSelects(root);
       initializeCustomCategoryPicker(root);
@@ -8381,6 +8466,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
     initializeCustomBillingSame(document);
     initializeCustomOfficialNumberModal();
     initializeCustomOfficialNumberEditors(document);
+    initializeCustomNumberComplexityForms(document);
     initializeCustomDetailRefreshForms(document);
     initializeCustomInlineStatusSelects(document);
     initializeCustomInlineItemEditForms(document);

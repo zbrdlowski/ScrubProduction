@@ -5,6 +5,7 @@ session_start();
 header('Content-Type: application/json; charset=utf-8');
 
 require_once __DIR__ . '/../../includes/conn.php';
+require_once __DIR__ . '/../../includes/orders_product_scrub_note.php';
 require_once __DIR__ . '/activity_helper.php';
 
 function out(array $payload): void
@@ -22,16 +23,14 @@ if ($itemId <= 0 || !is_array($data)) {
   out(['ok' => false, 'error' => 'Invalid JSON: ' . json_last_error_msg()]);
 }
 
-$normalizedJson = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-if ($normalizedJson === false) {
-  out(['ok' => false, 'error' => 'Could not encode JSON']);
-}
+unset($data[ORDER_ITEM_SCRUB_NOTE_OVERRIDE]);
 
+$conn->begin_transaction();
 $stmt = $conn->prepare("SELECT order_id, options_json
   FROM order_items
   WHERE id = ?
     AND deleted_at IS NULL
-  LIMIT 1
+  LIMIT 1 FOR UPDATE
 ");
 $stmt->bind_param('i', $itemId);
 $stmt->execute();
@@ -39,6 +38,7 @@ $old = $stmt->get_result()->fetch_assoc();
 $stmt->close();
 
 if (!$old) {
+  $conn->rollback();
   out(['ok' => false, 'error' => 'Item not found']);
 }
 
@@ -60,10 +60,12 @@ foreach ($oldData as $key => $value) {
 
 $normalizedJson = json_encode($mergedData, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 if ($normalizedJson === false) {
+  $conn->rollback();
   out(['ok' => false, 'error' => 'Could not encode merged JSON']);
 }
 
 if ($oldNormalizedJson === $normalizedJson) {
+  $conn->commit();
   out(['ok' => true, 'unchanged' => true]);
 }
 
@@ -77,6 +79,7 @@ $stmt = $conn->prepare("
 $stmt->bind_param('sii', $normalizedJson, $userId, $itemId);
 $stmt->execute();
 $stmt->close();
+$conn->commit();
 
 $changedKeys = [];
 foreach (array_unique(array_merge(array_keys($oldData), array_keys($mergedData))) as $key) {

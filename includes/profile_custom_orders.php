@@ -2,6 +2,9 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/conn.php';
+require_once __DIR__ . '/../scripts/custom_orders/helpers.php';
+
+$customLeadStatuses = customOrdersOrderStatuses();
 
 $userId = (int) ($_SESSION['user_id'] ?? 0);
 
@@ -65,20 +68,20 @@ function profileCustomStatusBadge(string $status): string
 ?>
 <div class="card card-outline card-info">
   <div class="card-header">
-    <h3 class="card-title">My Custom Leads</h3>
+    <h3 class="card-title"><?= $profileText('My Custom Leads') ?></h3>
   </div>
   <div class="card-body p-0">
     <table class="table table-sm table-dark table-hover mb-0">
       <thead>
         <tr>
-          <th width="14%">Code</th>
-          <th width="14%">Status</th>
-          <th>Customer</th>
-          <th width="10%">Country</th>
-          <th width="10%">Complexity</th>
-          <th width="10%">Items</th>
-          <th width="12%">Deposits</th>
-          <th width="15%">Updated</th>
+          <th width="14%"><?= $profileText('Code') ?></th>
+          <th width="14%"><?= $profileText('Status') ?></th>
+          <th><?= $profileText('Customer') ?></th>
+          <th width="10%"><?= $profileText('Country') ?></th>
+          <th width="10%"><?= $profileText('Complexity') ?></th>
+          <th width="10%"><?= $profileText('Items') ?></th>
+          <th width="12%"><?= $profileText('Deposits') ?></th>
+          <th width="15%"><?= $profileText('Updated') ?></th>
         </tr>
       </thead>
       <tbody>
@@ -89,9 +92,9 @@ function profileCustomStatusBadge(string $status): string
                 <?= htmlspecialchars((string) ($row['official_order_number'] ?: $row['internal_code']), ENT_QUOTES, 'UTF-8') ?>
               </a>
             </td>
-            <td><span class="badge <?= profileCustomStatusBadge((string) $row['status']) ?>"><?= htmlspecialchars((string) $row['status'], ENT_QUOTES, 'UTF-8') ?></span></td>
+            <td><span class="badge <?= profileCustomStatusBadge((string) $row['status']) ?>"><?= htmlspecialchars($profileText($customLeadStatuses[$row['status']] ?? (string) $row['status']), ENT_QUOTES, 'UTF-8') ?></span></td>
             <td>
-              <?= htmlspecialchars((string) ($row['customer_name'] ?: $row['social_handle'] ?: 'Unnamed lead'), ENT_QUOTES, 'UTF-8') ?>
+              <?= htmlspecialchars((string) ($row['customer_name'] ?: $row['social_handle'] ?: $profileText('Unnamed lead')), ENT_QUOTES, 'UTF-8') ?>
               <div class="text-muted small">
                 <?= htmlspecialchars(trim(implode(' | ', array_filter([(string) $row['source_channel'], (string) $row['social_platform']]))), ENT_QUOTES, 'UTF-8') ?>
               </div>
@@ -103,7 +106,7 @@ function profileCustomStatusBadge(string $status): string
             <td>
               <?= htmlspecialchars((string) $row['updated_at'], ENT_QUOTES, 'UTF-8') ?>
               <?php if (!empty($row['next_followup_at'])): ?>
-                <div class="text-warning small">FU <?= htmlspecialchars((string) $row['next_followup_at'], ENT_QUOTES, 'UTF-8') ?></div>
+                <div class="text-warning small"><?= $profileText('Follow-up') ?> <?= htmlspecialchars((string) $row['next_followup_at'], ENT_QUOTES, 'UTF-8') ?></div>
               <?php endif; ?>
             </td>
           </tr>

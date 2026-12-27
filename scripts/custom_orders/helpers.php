@@ -250,6 +250,43 @@ function customOrdersCanWorkerSetOrderStatus(string $status): bool
     && !in_array($status, customOrdersCustomerServiceOnlyStatusCodes(), true);
 }
 
+function customOrdersComplexityOptions(): array
+{
+  return [
+    1 => 'Standard',
+    2 => 'Simple',
+    3 => 'SO-Custom (same model)',
+    4 => 'SO-Custom + logo changes',
+    5 => 'SO-Custom (transfer)',
+    6 => 'Advanced',
+    7 => 'Complex',
+  ];
+}
+
+function customOrdersComplexityLevel($value): int
+{
+  $level = filter_var($value, FILTER_VALIDATE_INT);
+  return $level !== false && isset(customOrdersComplexityOptions()[$level]) ? $level : 0;
+}
+
+function customOrdersCanEditAssignedGraphics(int $assignedEmployeeId): bool
+{
+  return (int) ($_SESSION['dpt'] ?? 0) === 2
+    && $assignedEmployeeId > 0
+    && $assignedEmployeeId === (int) ($_SESSION['user_id'] ?? 0)
+    && auth_can('custom_orders.work');
+}
+
+function customOrdersLockAssignedEmployee(mysqli $conn, int $orderId): int
+{
+  $stmt = $conn->prepare('SELECT employee_id FROM custom_order_assignments WHERE custom_order_id = ? FOR UPDATE');
+  $stmt->bind_param('i', $orderId);
+  $stmt->execute();
+  $employeeId = (int) ($stmt->get_result()->fetch_assoc()['employee_id'] ?? 0);
+  $stmt->close();
+  return $employeeId;
+}
+
 function customOrdersPaymentKinds(): array
 {
   return [
@@ -397,9 +434,15 @@ function customOrdersFilterSpecDefinitionsForBuilder(array $definitions, string 
 {
   $department = strtoupper(trim($department));
   $itemSubcat = customOrdersNormalizeGraphicsSubcategory($itemSubcat);
+  if ($department === 'G' && isset(GRAPHICS_DESCRIPTION_SUBCATEGORIES[$itemSubcat])) {
+    return productSpecGraphicsDescriptionFields($definitions);
+  }
   $filtered = [];
 
   foreach ($definitions as $definition) {
+    if (productSpecDefinitionIsItemNote($definition)) {
+      continue;
+    }
     $fieldSubcategory = customOrdersGraphicsSubcategoryFromSpecKey(
       (string) ($definition['spec_key'] ?? ''),
       $department
@@ -747,13 +790,18 @@ function customOrdersLog(mysqli $conn, int $orderId, string $action, ?int $actor
 }
 
 /** Keep manual status and its history atomic with respect to the cron worker. */
-function customOrdersSaveStatus(mysqli $conn, int $orderId, string $status, int $userId): void
+function customOrdersSaveStatus(mysqli $conn, int $orderId, string $status, int $userId, int $numberComplexity = 0): array
 {
   $conn->begin_transaction();
   try {
     $existing = customOrdersLockStatusOrder($conn, $orderId);
     if (!$existing) throw new RuntimeException('Custom order not found.');
     if (customOrdersIsExported($existing)) throw new RuntimeException(customOrdersExportLockMessage());
+    $number = trim((string) ($existing['official_order_number'] ?? ''));
+    $assignedNow = $status === 'DRAFT_X' && $number === '';
+    if ($assignedNow) {
+      $number = customOrdersAssignNumberToLockedOrder($conn, $existing, 'SO', $userId, $numberComplexity);
+    }
     if ($existing['status'] !== $status) {
       $stmt = $conn->prepare('UPDATE custom_orders SET status = ?, updated_by = ?, updated_at = NOW() WHERE id = ?');
       if (!$stmt) throw new RuntimeException('Could not prepare custom order status update.');
@@ -766,6 +814,11 @@ function customOrdersSaveStatus(mysqli $conn, int $orderId, string $status, int 
       ], 'Custom order status updated');
     }
     $conn->commit();
+    return [
+      'official_order_number' => $number,
+      'assigned_now' => $assignedNow,
+      'complexity_level' => customOrdersComplexityLevel($existing['complexity_level'] ?? null) ?: ($assignedNow ? $numberComplexity : 0),
+    ];
   } catch (Throwable $e) {
     $conn->rollback();
     throw $e;
@@ -1131,8 +1184,8 @@ function customOrdersActivityDetail(array $activity): string
 function customOrdersCreateSkeleton(mysqli $conn, int $userId): int
 {
   $stmt = $conn->prepare('
-    INSERT INTO custom_orders (internal_code, status, owner_employee_id, owner_assigned_by, owner_assigned_at, created_by, updated_by)
-    VALUES (\'PENDING\', \'LEAD\', ?, ?, NOW(), ?, ?)
+    INSERT INTO custom_orders (internal_code, status, complexity_level, owner_employee_id, owner_assigned_by, owner_assigned_at, created_by, updated_by)
+    VALUES (\'PENDING\', \'LEAD\', 0, ?, ?, NOW(), ?, ?)
   ');
   $stmt->bind_param('iiii', $userId, $userId, $userId, $userId);
   $stmt->execute();
@@ -1277,19 +1330,14 @@ function customOrdersItemPayloadFromPost(mysqli $conn, string $type = 'G'): arra
     $selectedSubcat
   );
 
-  $options = [
-    'category_info' => trim((string) ($_POST['category_info'] ?? '')),
-  ];
+  $descriptionJob = isset(GRAPHICS_DESCRIPTION_SUBCATEGORIES[$selectedSubcat]);
+  $options = [];
 
-  foreach ([
-    'category_brand' => 'category_brand',
-    'category_model' => 'category_model',
-    'category_year_range' => 'category_year_range',
-    'category_modelcode' => 'category_modelcode',
-  ] as $postKey => $optionKey) {
-    $value = trim((string) ($_POST[$postKey] ?? ''));
-    if ($value !== '') {
-      $options[$optionKey] = $value;
+  if ($descriptionJob) {
+    $options[PRODUCT_SPEC_PRODUCTION_DESCRIPTION_KEY] = productSpecProductionDescriptionFromPost();
+  } else {
+    foreach (['category_info', 'category_brand', 'category_model', 'category_year_range', 'category_modelcode'] as $key) {
+      $options[$key] = trim((string) ($_POST[$key] ?? ''));
     }
   }
 
@@ -1327,6 +1375,9 @@ function customOrdersItemPayloadFromPost(mysqli $conn, string $type = 'G'): arra
     'option_my_item_note' => 'my-item-note',
   ];
   foreach ($legacyMap as $postKey => $sourceKey) {
+    if ($descriptionJob && !in_array($sourceKey, ['base-material', 'graphics-finish'], true)) {
+      continue;
+    }
     if (isset($options[$sourceKey])) {
       continue;
     }
@@ -1350,6 +1401,27 @@ function customOrdersItemPayloadFromPost(mysqli $conn, string $type = 'G'): arra
     'options_json' => json_encode($options, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
     'internal_options_json' => json_encode($internal, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
   ];
+}
+
+/** Existing notes still go to Production after their item editors are removed. */
+function customOrdersPreserveItemNotes(array $payload, array $original, bool $replacesDescription): array
+{
+  foreach (['options_json', 'internal_options_json'] as $column) {
+    $previous = json_decode((string) ($original[$column] ?? ''), true);
+    if (!is_array($previous)) {
+      continue;
+    }
+    $updated = json_decode((string) $payload[$column], true) ?: [];
+    foreach ($previous as $key => $value) {
+      $kind = productSpecItemNoteKind((string) $key);
+      if ($kind === '' || ($replacesDescription && $kind === 'scrub') || array_key_exists($key, $updated)) {
+        continue;
+      }
+      $updated[$key] = $value;
+    }
+    $payload[$column] = json_encode($updated, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+  }
+  return $payload;
 }
 
 function customOrdersFirstFilledOptionValue(array $options, array $keys): string
@@ -2230,7 +2302,31 @@ function customOrdersOfficialNumberExists(mysqli $conn, string $number, int $exc
   return $exists;
 }
 
-function customOrdersAssignOfficialNumber(mysqli $conn, int $orderId, string $prefix, int $userId, ?int $requestedSequenceValue = null, string $requestedSuffix = ''): string
+function customOrdersComplexityForSoNumber(array $order, int $selection): int
+{
+  $level = customOrdersComplexityLevel($order['complexity_level'] ?? null) ?: customOrdersComplexityLevel($selection);
+  if ($level === 0) {
+    throw new DomainException('Select a complexity before assigning an SO number.', 422);
+  }
+  return $level;
+}
+
+function customOrdersAssignOfficialNumber(mysqli $conn, int $orderId, string $prefix, int $userId, ?int $requestedSequenceValue = null, string $requestedSuffix = '', int $numberComplexity = 0): string
+{
+  $conn->begin_transaction();
+  try {
+    $order = customOrdersLockStatusOrder($conn, $orderId);
+    if (!$order) throw new RuntimeException('Custom order not found.');
+    $number = customOrdersAssignNumberToLockedOrder($conn, $order, $prefix, $userId, $numberComplexity, $requestedSequenceValue, $requestedSuffix);
+    $conn->commit();
+    return $number;
+  } catch (Throwable $e) {
+    $conn->rollback();
+    throw $e;
+  }
+}
+
+function customOrdersAssignNumberToLockedOrder(mysqli $conn, array $order, string $prefix, int $userId, int $numberComplexity = 0, ?int $requestedSequenceValue = null, string $requestedSuffix = ''): string
 {
   $prefix = strtoupper(trim($prefix));
   if (!in_array($prefix, ['SO', 'GO', 'SC'], true)) {
@@ -2243,60 +2339,56 @@ function customOrdersAssignOfficialNumber(mysqli $conn, int $orderId, string $pr
     }
   }
 
-  $conn->begin_transaction();
-  try {
-    $stmt = $conn->prepare('SELECT official_order_number FROM custom_orders WHERE id = ? LIMIT 1 FOR UPDATE');
-    $stmt->bind_param('i', $orderId);
-    $stmt->execute();
-    $row = $stmt->get_result()->fetch_assoc();
-    $stmt->close();
-    if (!$row) {
-      throw new RuntimeException('Custom order not found.');
-    }
-    if (!empty($row['official_order_number'])) {
-      $conn->commit();
-      return (string) $row['official_order_number'];
-    }
-
-    $stmt = $conn->prepare('SELECT current_value FROM custom_order_number_sequences WHERE prefix_code = ? FOR UPDATE');
-    $stmt->bind_param('s', $prefix);
-    $stmt->execute();
-    $sequenceRow = $stmt->get_result()->fetch_assoc();
-    $stmt->close();
-    if (!$sequenceRow) {
-      throw new RuntimeException('Missing sequence for ' . $prefix);
-    }
-
-    $currentValue = (int) $sequenceRow['current_value'];
-    $sequenceValue = $requestedSequenceValue ?? ($currentValue + 1);
-    $number = customOrdersFormatOfficialNumber($prefix, $sequenceValue) . $requestedSuffix;
-    while ($requestedSequenceValue === null && customOrdersOfficialNumberExists($conn, $number, $orderId)) {
-      ++$sequenceValue;
-      $number = customOrdersFormatOfficialNumber($prefix, $sequenceValue);
-    }
-    if ($requestedSequenceValue !== null && customOrdersOfficialNumberExists($conn, $number, $orderId)) {
-      throw new RuntimeException('Official number ' . $number . ' already exists in the database.');
-    }
-
-    if ($sequenceValue > $currentValue) {
-      $stmt = $conn->prepare('UPDATE custom_order_number_sequences SET current_value = ? WHERE prefix_code = ?');
-      $stmt->bind_param('is', $sequenceValue, $prefix);
-      $stmt->execute();
-      $stmt->close();
-    }
-
-    $stmt = $conn->prepare('UPDATE custom_orders SET official_order_number = ?, official_prefix = ?, updated_by = ? WHERE id = ?');
-    $stmt->bind_param('ssii', $number, $prefix, $userId, $orderId);
-    $stmt->execute();
-    $stmt->close();
-
-    customOrdersLog($conn, $orderId, 'official_number_assigned', $userId, ['official_order_number' => $number], 'Official number assigned');
-    $conn->commit();
-    return $number;
-  } catch (Throwable $e) {
-    $conn->rollback();
-    throw $e;
+  if (customOrdersIsExported($order)) {
+    throw new RuntimeException('Official number cannot be changed after export to Production.');
   }
+  $existingNumber = trim((string) ($order['official_order_number'] ?? ''));
+  if ($existingNumber !== '') {
+    return $existingNumber;
+  }
+  $previousComplexity = (int) ($order['complexity_level'] ?? 0);
+  $complexityLevel = $prefix === 'SO' ? customOrdersComplexityForSoNumber($order, $numberComplexity) : $previousComplexity;
+  $orderId = (int) $order['id'];
+
+  $stmt = $conn->prepare('SELECT current_value FROM custom_order_number_sequences WHERE prefix_code = ? FOR UPDATE');
+  $stmt->bind_param('s', $prefix);
+  $stmt->execute();
+  $sequenceRow = $stmt->get_result()->fetch_assoc();
+  $stmt->close();
+  if (!$sequenceRow) {
+    throw new RuntimeException('Missing sequence for ' . $prefix);
+  }
+
+  $currentValue = (int) $sequenceRow['current_value'];
+  $sequenceValue = $requestedSequenceValue ?? ($currentValue + 1);
+  $number = customOrdersFormatOfficialNumber($prefix, $sequenceValue) . $requestedSuffix;
+  while ($requestedSequenceValue === null && customOrdersOfficialNumberExists($conn, $number, $orderId)) {
+    ++$sequenceValue;
+    $number = customOrdersFormatOfficialNumber($prefix, $sequenceValue);
+  }
+  if ($requestedSequenceValue !== null && customOrdersOfficialNumberExists($conn, $number, $orderId)) {
+    throw new RuntimeException('Official number ' . $number . ' already exists in the database.');
+  }
+
+  if ($sequenceValue > $currentValue) {
+    $stmt = $conn->prepare('UPDATE custom_order_number_sequences SET current_value = ? WHERE prefix_code = ?');
+    $stmt->bind_param('is', $sequenceValue, $prefix);
+    $stmt->execute();
+    $stmt->close();
+  }
+
+  $stmt = $conn->prepare('UPDATE custom_orders SET official_order_number = ?, official_prefix = ?, complexity_level = ?, updated_by = ? WHERE id = ?');
+  $stmt->bind_param('ssiii', $number, $prefix, $complexityLevel, $userId, $orderId);
+  $stmt->execute();
+  $stmt->close();
+
+  if ($complexityLevel !== $previousComplexity) {
+    customOrdersLog($conn, $orderId, 'header_updated', $userId, [
+      'changes' => customOrdersActivityCollectChanges($order, ['complexity_level' => $complexityLevel], ['complexity_level']),
+    ], 'Complexity updated');
+  }
+  customOrdersLog($conn, $orderId, 'official_number_assigned', $userId, ['official_order_number' => $number], 'Official number assigned');
+  return $number;
 }
 
 function customOrdersReserveOfficialNumberInTransaction(mysqli $conn, string $prefix): string
@@ -2410,7 +2502,7 @@ function customOrdersDynamicValuesForTable(mysqli $conn, string $table, array $s
   return $values;
 }
 
-function customOrdersDuplicateOrder(mysqli $conn, int $sourceOrderId, int $userId): int
+function customOrdersDuplicateOrder(mysqli $conn, int $sourceOrderId, int $userId, int $numberComplexity = 0): int
 {
   $source = customOrdersGetOrder($conn, $sourceOrderId);
   if (!$source) {
@@ -2427,6 +2519,9 @@ function customOrdersDuplicateOrder(mysqli $conn, int $sourceOrderId, int $userI
 
   $conn->begin_transaction();
   try {
+    $currentSource = customOrdersLockStatusOrder($conn, $sourceOrderId);
+    if (!$currentSource) throw new RuntimeException('Custom order not found.');
+    $complexityLevel = customOrdersComplexityForSoNumber($currentSource, $numberComplexity);
     $officialNumber = customOrdersReserveOfficialNumberInTransaction($conn, $prefix);
     $tempInternalCode = 'PENDING-' . bin2hex(random_bytes(4));
     $duplicateStatus = customOrdersDuplicateStatus((string) ($source['status'] ?? ''));
@@ -2435,6 +2530,7 @@ function customOrdersDuplicateOrder(mysqli $conn, int $sourceOrderId, int $userI
       'internal_code' => $tempInternalCode,
       'official_order_number' => $officialNumber,
       'official_prefix' => $prefix,
+      'complexity_level' => $complexityLevel,
       'owner_employee_id' => $ownerEmployeeId > 0 ? $ownerEmployeeId : null,
       'owner_assigned_by' => $actorId,
       'owner_assigned_at' => $now,

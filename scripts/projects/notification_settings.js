@@ -9,7 +9,7 @@
     const button = form.querySelector('button[type="submit"]');
     if (!service) {
       button.disabled = true;
-      status.textContent = 'Nastavenia projektov sa nepodarilo načítať. Obnovte stránku.';
+      status.textContent = form.dataset.unavailable;
       return;
     }
     let dirty = false;
@@ -21,16 +21,16 @@
       event.preventDefault();
       button.disabled = true;
       status.className = 'mt-3 text-muted';
-      status.textContent = 'Ukladám…';
+      status.textContent = form.dataset.saving;
       try {
         await service.savePreferences(form.elements.toast_mode.value);
         dirty = false;
         populate();
         status.className = 'mt-3 text-success';
-        status.textContent = 'Nastavenia projektových upozornení boli uložené.';
-      } catch (error) {
+        status.textContent = form.dataset.saved;
+      } catch {
         status.className = 'mt-3 text-danger';
-        status.textContent = error.message;
+        status.textContent = form.dataset.saveError;
       } finally { button.disabled = false; }
     });
   }

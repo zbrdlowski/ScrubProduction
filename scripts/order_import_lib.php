@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 require_once dirname(__DIR__) . '/includes/orders_address_helpers.php';
+require_once dirname(__DIR__) . '/includes/orders_product_scrub_note.php';
 require_once __DIR__ . '/accounting/payout_order_currency.php';
 if (session_status() === PHP_SESSION_NONE) {
   session_start();
@@ -547,6 +548,7 @@ function oi_upsert_order_header_mysqli(mysqli $conn, int $sourceId, string $exte
 
   if ($row) {
     $id = (int)$row['id'];
+    $sourceMetaUpdateSql = ordersSourceMetaPreservingProductScrubNoteSql();
     $upd = $conn->prepare("
       UPDATE orders
       SET order_number = COALESCE(order_number, ?),
@@ -556,12 +558,12 @@ function oi_upsert_order_header_mysqli(mysqli $conn, int $sourceId, string $exte
           payment_method = COALESCE(payment_method, ?),
           shipping_method = COALESCE(shipping_method, ?),
           note = COALESCE(note, ?),
-          source_meta = COALESCE(?, source_meta),
+          source_meta = COALESCE($sourceMetaUpdateSql, source_meta),
           customer_id = COALESCE(customer_id, ?)
       WHERE id = ?
     ");
     // total as double, customer_id as int nullable
-    $upd->bind_param('sssdssssii', $order_number, $order_date, $currency, $total, $payment_method, $shipping_method, $note, $source_meta, $customer_id, $id);
+    $upd->bind_param('sssdsssssii', $order_number, $order_date, $currency, $total, $payment_method, $shipping_method, $note, $source_meta, $source_meta, $customer_id, $id);
     $upd->execute();
     $upd->close();
     accounting_payout_sync_order_currency($conn, $id);

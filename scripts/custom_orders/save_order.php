@@ -21,6 +21,35 @@ if (customOrdersExportLockedHeaderChanges($existing, $_POST)) {
   customOrdersRedirect($orderId);
 }
 $customOrdersCanManage = auth_can('custom_orders.manage');
+$numberComplexity = customOrdersComplexityLevel($_POST['number_complexity_level'] ?? null);
+$postedComplexity = customOrdersComplexityLevel($_POST['complexity_level'] ?? null);
+if (($_POST['complexity_only'] ?? '') === '1') {
+  try {
+    $conn->begin_transaction();
+    $order = customOrdersLockStatusOrder($conn, $orderId);
+    if (!$order) throw new RuntimeException('Custom order not found.');
+    if (customOrdersIsExported($order)) throw new RuntimeException(customOrdersExportLockMessage());
+    if (!$customOrdersCanManage && !customOrdersCanEditAssignedGraphics(customOrdersLockAssignedEmployee($conn, $orderId))) {
+      throw new RuntimeException('Only a graphics designer assigned to this custom order can change its complexity.');
+    }
+    if ($postedComplexity === 0) throw new RuntimeException('Select a complexity.');
+    $changes = customOrdersActivityCollectChanges($order, ['complexity_level' => $postedComplexity], ['complexity_level']);
+    if ($changes) {
+      $stmt = $conn->prepare('UPDATE custom_orders SET complexity_level = ?, updated_by = ?, updated_at = NOW() WHERE id = ?');
+      $stmt->bind_param('iii', $postedComplexity, $userId, $orderId);
+      $stmt->execute();
+      $stmt->close();
+      customOrdersLog($conn, $orderId, 'header_updated', $userId, ['changes' => $changes], 'Complexity updated');
+    }
+    $conn->commit();
+    customOrdersFlash('success', 'Complexity saved.');
+  } catch (Throwable $e) {
+    $conn->rollback();
+    customOrdersFlash('danger', $e->getMessage());
+  }
+  customOrdersRedirect($orderId);
+}
+
 if (!$customOrdersCanManage) {
   if ($orderAlreadyExported) {
     customOrdersFlash('danger', customOrdersExportLockMessage());
@@ -36,21 +65,16 @@ if (!$customOrdersCanManage) {
     customOrdersRedirect($orderId);
   }
 
-  $autoAssignedOfficialNumber = '';
-  if ($requestedStatus === 'DRAFT_X' && trim((string) ($existing['official_order_number'] ?? '')) === '') {
-    $autoAssignedOfficialNumber = customOrdersAssignOfficialNumber($conn, $orderId, 'SO', $userId);
-  }
-
   try {
-    customOrdersSaveStatus($conn, $orderId, $requestedStatus, $userId);
+    $saved = customOrdersSaveStatus($conn, $orderId, $requestedStatus, $userId, $numberComplexity);
   } catch (Throwable $e) {
     customOrdersFlash('danger', 'Custom order status was not saved: ' . $e->getMessage());
     customOrdersRedirect($orderId);
   }
 
   $flashMessage = 'Custom order status saved.';
-  if ($autoAssignedOfficialNumber !== '') {
-    $flashMessage .= ' Official SO assigned: ' . $autoAssignedOfficialNumber . '.';
+  if ($saved['assigned_now']) {
+    $flashMessage .= ' Official SO assigned: ' . $saved['official_order_number'] . '.';
   }
   customOrdersFlash('success', $flashMessage);
   customOrdersRedirect($orderId);
@@ -105,7 +129,6 @@ $saveParamType = static function ($value): string {
 
 $data = [
   'status' => $postString('status', $existing) ?: 'LEAD',
-  'complexity_level' => $postInt('complexity_level', $existing, 1, 7),
   'source_channel' => $postString('source_channel', $existing),
   'social_platform' => $postString('social_platform', $existing),
   'social_handle' => $postString('social_handle', $existing),
@@ -158,6 +181,9 @@ $data = [
   'next_followup_at' => $postNullableDate('next_followup_at', $existing),
   'dead_order_flag' => (int) ($_POST['dead_order_flag'] ?? 0) === 1 ? 1 : 0,
 ];
+if ($postedComplexity > 0) {
+  $data['complexity_level'] = $postedComplexity;
+}
 
 if ($posted('billing_same_as_shipping')) {
   $data['billing_same_as_shipping'] = (int) ($_POST['billing_same_as_shipping'] ?? 0) === 1 ? 1 : 0;
@@ -211,11 +237,6 @@ if (!$orderAlreadyExported && $posted('official_order_number')) {
   }
 }
 
-$autoAssignedOfficialNumber = '';
-if (!$orderAlreadyExported && $data['status'] === 'DRAFT_X' && trim((string) ($existing['official_order_number'] ?? '')) === '' && trim((string) ($data['official_order_number'] ?? '')) === '') {
-  $autoAssignedOfficialNumber = customOrdersAssignOfficialNumber($conn, $orderId, 'SO', $userId);
-}
-
 try {
   $conn->begin_transaction();
 
@@ -229,6 +250,15 @@ try {
   $orderAlreadyExported = customOrdersIsExported($existing);
   if (!$posted('status')) $data['status'] = $existing['status'];
   $data = customOrdersPreserveExportLockedHeader($existing, $data);
+
+  $autoAssignedOfficialNumber = '';
+  if (!$orderAlreadyExported && trim((string) ($existing['official_order_number'] ?? '')) === '') {
+    if (strtoupper(substr((string) ($data['official_order_number'] ?? ''), 0, 2)) === 'SO') {
+      $data['complexity_level'] = customOrdersComplexityForSoNumber($existing, $postedComplexity ?: $numberComplexity);
+    } elseif ($posted('status') && $data['status'] === 'DRAFT_X' && empty($data['official_order_number'])) {
+      $autoAssignedOfficialNumber = customOrdersAssignNumberToLockedOrder($conn, $existing, 'SO', $userId, $postedComplexity ?: $numberComplexity);
+    }
+  }
 
   $contactId = customOrdersUpsertContactDirectory($conn, $data);
 

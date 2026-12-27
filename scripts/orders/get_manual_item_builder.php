@@ -22,8 +22,10 @@ if ($type === '') {
   out_manual_builder(['ok' => true, 'html' => '']);
 }
 
-$definitions = manualItemFieldDefinitions($conn, $type);
-if (!$definitions) {
+$subcategory = manualItemGraphicsSubcategoryForType($type, (string) ($_POST['graphics_subcategory'] ?? ''));
+$descriptionJob = isset(GRAPHICS_DESCRIPTION_SUBCATEGORIES[$subcategory]);
+$definitions = manualItemFieldDefinitions($conn, $type, $subcategory);
+if (!$definitions && !$descriptionJob) {
   out_manual_builder([
     'ok' => true,
     'html' => '<div class="small text-muted">No product specification fields configured for ' . htmlspecialchars(manualItemTypeLabel($type), ENT_QUOTES, 'UTF-8') . '.</div>',
@@ -36,7 +38,7 @@ foreach ($definitions as $definition) {
   $sourceKey = trim((string) ($definition['source_key'] ?? ''));
   $fieldType = trim((string) ($definition['field_type'] ?? 'dropdown'));
 
-  if ($fieldType === 'text' || in_array($sourceKey, ['name', 'number', 'note', 'my-item-note', 'buyer-note'], true)) {
+  if ($fieldType === 'text' || in_array($sourceKey, ['name', 'number'], true)) {
     $textFields[] = $definition;
   } else {
     $mainFields[] = $definition;
@@ -54,7 +56,7 @@ ob_start();
     <div class="g-options-bar manual-item-spec-row">
       <?php foreach ($mainFields as $definition): ?>
         <label class="product-spec-label">
-          <span class="product-spec-label-title"><?= htmlspecialchars(manualItemBuilderSpecLabel($type, $definition), ENT_QUOTES, 'UTF-8') ?></span>
+          <span class="product-spec-label-title"><?= htmlspecialchars($definition['label'], ENT_QUOTES, 'UTF-8') ?></span>
           <?= manualItemRenderSpecFieldInput($conn, $definition) ?>
         </label>
       <?php endforeach; ?>
@@ -65,11 +67,14 @@ ob_start();
     <div class="g-options-bar manual-item-spec-row mt-2">
       <?php foreach ($textFields as $definition): ?>
         <label class="product-spec-label">
-          <span class="product-spec-label-title"><?= htmlspecialchars(manualItemBuilderSpecLabel($type, $definition), ENT_QUOTES, 'UTF-8') ?></span>
+          <span class="product-spec-label-title"><?= htmlspecialchars($definition['label'], ENT_QUOTES, 'UTF-8') ?></span>
           <?= manualItemRenderSpecFieldInput($conn, $definition) ?>
         </label>
       <?php endforeach; ?>
     </div>
+  <?php endif; ?>
+  <?php if ($descriptionJob): ?>
+    <div class="mt-2"><?= renderProductSpecProductionDescription() ?></div>
   <?php endif; ?>
 </div>
 <?php

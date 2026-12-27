@@ -11,6 +11,7 @@ require_once __DIR__ . '/orders_multishipping_helpers.php';
 require_once __DIR__ . '/orders_product_filters.php';
 require_once __DIR__ . '/orders_pending_contact_helpers.php';
 require_once __DIR__ . '/orders_priority_automation.php';
+require_once __DIR__ . '/orders_quick_item_status.php';
 require_once __DIR__ . '/shipping_methods.php';
 
 if (!isset($conn) || !$conn instanceof mysqli) {
@@ -661,6 +662,33 @@ $fWorker = isset($_GET['worker']) ? (int) $_GET['worker'] : 0;
 $fPrinter = isset($_GET['print_printer']) ? trim((string) $_GET['print_printer']) : '';
 $fPrintMat = isset($_GET['print_material']) ? trim((string) $_GET['print_material']) : '';
 $fPrintFin = isset($_GET['print_finish']) ? trim((string) $_GET['print_finish']) : '';
+
+// Reuse the quick print filter conditions for the list and the status counts.
+$printOptionsWhere = [];
+$printOptionsParams = [];
+foreach ([
+  [$fPrintMat, '_print_material', '"base-material"', 'base_material', 'material'],
+  [$fPrintFin, '_print_finish', '"graphics-finish"', 'graphics_finish', 'finish'],
+] as [$value, $internalKey, $legacyKey, $legacyAlias, $shortKey]) {
+  if ($value === '') {
+    continue;
+  }
+  $printOptionsWhere[] = "EXISTS (
+    SELECT 1 FROM order_items opi
+    WHERE opi.order_id = o.id
+      AND opi.deleted_at IS NULL
+      AND opi.item_type_code = 'G'
+      AND (
+        JSON_UNQUOTE(JSON_EXTRACT(opi.internal_options_json, '$.$internalKey')) LIKE CONCAT('%', ?, '%')
+        OR JSON_UNQUOTE(JSON_EXTRACT(opi.options_json, '$.$legacyKey')) LIKE CONCAT('%', ?, '%')
+        OR JSON_UNQUOTE(JSON_EXTRACT(opi.options_json, '$.$legacyAlias')) LIKE CONCAT('%', ?, '%')
+        OR JSON_UNQUOTE(JSON_EXTRACT(opi.options_json, '$.$shortKey')) LIKE CONCAT('%', ?, '%')
+      )
+  )";
+  array_push($printOptionsParams, $value, $value, $value, $value);
+}
+$printOptionsTypes = str_repeat('s', count($printOptionsParams));
+
 $fItemFeature = isset($_GET['item_feature']) ? strtolower(trim((string) $_GET['item_feature'])) : '';
 $itemFeatureOptions = [
   'grip' => 'Grip selected',
@@ -669,6 +697,38 @@ $itemFeatureOptions = [
 ];
 if ($fItemFeature !== '' && !isset($itemFeatureOptions[$fItemFeature])) {
   $fItemFeature = '';
+}
+$printedRibsFilterActive = $fItemFeature === 'printed_ribs';
+
+$itemFeatureJsonValueSql = static function (string $columnExpr, string $jsonPath): string {
+  return "TRIM(LOWER(COALESCE(CASE WHEN JSON_VALID($columnExpr) THEN JSON_UNQUOTE(JSON_EXTRACT($columnExpr, '$jsonPath')) ELSE '' END, '')))";
+};
+$itemFeaturePositiveSql = static function (string $valueSql, array $excludeContains = []): string {
+  $sql = "($valueSql NOT IN ('', 'null', 'no', 'nie', 'nein', 'non', 'false', '0', 'n/a', '-', 'x', 'select', 'select...')";
+  foreach ($excludeContains as $needle) {
+    $needle = str_replace("'", "''", strtolower((string) $needle));
+    $sql .= " AND $valueSql NOT LIKE '%$needle%'";
+  }
+  return $sql . ')';
+};
+
+if ($printedRibsFilterActive) {
+  $printedRibsValues = [
+    $itemFeatureJsonValueSql('oif.internal_options_json', '$._seat_printed_ribs'),
+    $itemFeatureJsonValueSql('oif.options_json', '$."printed-ribs"'),
+    $itemFeatureJsonValueSql('oif.options_json', '$.printed_ribs'),
+  ];
+  $printedRibsConditionSql = implode(' OR ', array_map($itemFeaturePositiveSql, $printedRibsValues));
+  $printOptionsWhere[] = "EXISTS (
+    SELECT 1 FROM order_items oif
+    WHERE oif.order_id = o.id
+      AND oif.deleted_at IS NULL
+      AND UPPER(TRIM(COALESCE(oif.item_type_code, ''))) = 'S'
+      AND (
+        UPPER(TRIM(COALESCE(oif.custom_label, ''))) LIKE 'S_RIDGE%'
+        OR $printedRibsConditionSql
+      )
+  )";
 }
 // ── koniec print settings filtrov ─────────────────────────────────────────
 // ── koniec nových filtrov ─────────────────────────────────────────────────
@@ -829,26 +889,20 @@ $pendingContactCounts = array_fill_keys(array_keys(pendingContactFilters()), 0);
 $pendingGlobalCounts = $pendingContactsReady
   ? pendingContactCounts($conn, 'FROM orders o', "WHERE UPPER(TRIM(o.status)) = 'PENDING'")
   : $pendingContactCounts;
-$quickTabCounts = ordersGetOrderStatusCounts($conn);
-$itemQuickTabCounts = ordersGetItemStatusCounts($conn);
+$tabCountWhere = $printOptionsWhere;
+$tabCountParams = $printOptionsParams;
+$tabCountTypes = $printOptionsTypes;
+if ($fCustomerId > 0) {
+  $tabCountWhere[] = 'o.customer_id = ?';
+  $tabCountParams[] = $fCustomerId;
+  $tabCountTypes .= 'i';
+}
+$quickTabCounts = ordersGetOrderStatusCounts($conn, $tabCountWhere, $tabCountTypes, $tabCountParams);
+$itemQuickTabCounts = $printOptionsWhere
+  ? ordersGetItemStatusCounts($conn, $tabCountWhere, $tabCountTypes, $tabCountParams)
+  : ordersGetItemStatusCounts($conn);
 // Product tabs are temporarily disabled pending team feedback; keep the Item Type filter.
 // $productQuickTabCounts = ordersGetProductFamilyCounts($conn, $defaultHiddenOrderStatuses, $fCustomerId);
-if ($fCustomerId > 0) {
-  $quickTabCounts = [];
-  $customerStatusCountStmt = $conn->prepare('SELECT UPPER(status) AS status_code, COUNT(*) AS order_count
-    FROM orders
-    WHERE customer_id = ?
-    GROUP BY UPPER(status)');
-  if ($customerStatusCountStmt) {
-    $customerStatusCountStmt->bind_param('i', $fCustomerId);
-    $customerStatusCountStmt->execute();
-    $customerStatusCountResult = $customerStatusCountStmt->get_result();
-    while ($customerStatusCountRow = $customerStatusCountResult->fetch_assoc()) {
-      $quickTabCounts[(string) $customerStatusCountRow['status_code']] = (int) $customerStatusCountRow['order_count'];
-    }
-    $customerStatusCountStmt->close();
-  }
-}
 $openOrdersCount = 0;
 foreach ($quickTabCounts as $statusCode => $statusCount) {
   if (!in_array($statusCode, $defaultHiddenOrderStatuses, true)) {
@@ -964,7 +1018,11 @@ $defaultFedexShippingScope = ordersShippingScopeFromDepartment($dpt);
 if ($ordersCanManage) {
   $perm = max($perm, 400);
 }
-$ordersTableColumnCount = ($isSuperAdmin ? 13 : 12) + ($isPendingContactView ? 1 : 0);
+$quickItemStatusScope = ordersQuickItemStatusScope();
+if ($quickItemStatusScope !== '') {
+  $_SESSION['orders_quick_status_csrf'] ??= bin2hex(random_bytes(32));
+}
+$ordersTableColumnCount = ($isSuperAdmin ? 12 : 11) + ($isPendingContactView ? 1 : 0) + ($quickItemStatusScope !== '' ? 1 : 0);
 
 $aclCats = [];
 $aclTypes = [];
@@ -1047,6 +1105,19 @@ if ($fCat !== '') {
 if ($fType !== '') {
   if (isset($productFamilyWhere[$fType])) {
     $where[] = $productFamilyWhere[$fType];
+  } elseif (isset(GRAPHICS_DESCRIPTION_SUBCATEGORIES[$fType])) {
+    $where[] = "EXISTS (
+      SELECT 1 FROM order_items oit
+      WHERE oit.order_id = o.id
+        AND oit.deleted_at IS NULL
+        AND UPPER(TRIM(COALESCE(oit.item_type_code, ''))) = 'G'
+        AND CASE WHEN JSON_VALID(oit.internal_options_json)
+          THEN UPPER(TRIM(JSON_UNQUOTE(JSON_EXTRACT(oit.internal_options_json, '$._subcat'))))
+          ELSE ''
+        END = ?
+    )";
+    $types .= 's';
+    $params[] = $fType;
   } elseif ($fType === '(NULL)') {
     $where[] = "EXISTS (
       SELECT 1
@@ -1271,7 +1342,7 @@ if ($fDateFrom !== '' || $fDateTo !== '') {
 }
 // ── koniec nových WHERE podmienok ───────────────────────────────────────────
 
-// Print settings filters (iba G položky s internal_options_json)
+// Printer is a list filter. The quick print filters also apply to status tabs.
 if ($fPrinter !== '') {
   $where[] = "EXISTS (
     SELECT 1 FROM order_items oips
@@ -1283,58 +1354,11 @@ if ($fPrinter !== '') {
   $types .= 's';
   $params[] = $fPrinter;
 }
-if ($fPrintMat !== '') {
-  $where[] = "EXISTS (
-    SELECT 1 FROM order_items oipm
-    WHERE oipm.order_id = o.id
-      AND oipm.deleted_at IS NULL
-      AND oipm.item_type_code = 'G'
-      AND (
-        JSON_UNQUOTE(JSON_EXTRACT(oipm.internal_options_json, '$._print_material')) LIKE CONCAT('%', ?, '%')
-        OR JSON_UNQUOTE(JSON_EXTRACT(oipm.options_json, '$.\x22base-material\x22')) LIKE CONCAT('%', ?, '%')
-        OR JSON_UNQUOTE(JSON_EXTRACT(oipm.options_json, '$.base_material')) LIKE CONCAT('%', ?, '%')
-        OR JSON_UNQUOTE(JSON_EXTRACT(oipm.options_json, '$.material')) LIKE CONCAT('%', ?, '%')
-      )
-  )";
-  $types .= 'ssss';
-  $params[] = $fPrintMat;
-  $params[] = $fPrintMat;
-  $params[] = $fPrintMat;
-  $params[] = $fPrintMat;
-}
-if ($fPrintFin !== '') {
-  $where[] = "EXISTS (
-    SELECT 1 FROM order_items oipf
-    WHERE oipf.order_id = o.id
-      AND oipf.deleted_at IS NULL
-      AND oipf.item_type_code = 'G'
-      AND (
-        JSON_UNQUOTE(JSON_EXTRACT(oipf.internal_options_json, '$._print_finish')) LIKE CONCAT('%', ?, '%')
-        OR JSON_UNQUOTE(JSON_EXTRACT(oipf.options_json, '$.\x22graphics-finish\x22')) LIKE CONCAT('%', ?, '%')
-        OR JSON_UNQUOTE(JSON_EXTRACT(oipf.options_json, '$.graphics_finish')) LIKE CONCAT('%', ?, '%')
-        OR JSON_UNQUOTE(JSON_EXTRACT(oipf.options_json, '$.finish')) LIKE CONCAT('%', ?, '%')
-      )
-  )";
-  $types .= 'ssss';
-  $params[] = $fPrintFin;
-  $params[] = $fPrintFin;
-  $params[] = $fPrintFin;
-  $params[] = $fPrintFin;
-}
+array_push($where, ...$printOptionsWhere);
+$types .= $printOptionsTypes;
+array_push($params, ...$printOptionsParams);
 
-// Item option filters: order matches when at least one product line has the selected feature.
-$itemFeatureJsonValueSql = static function (string $columnExpr, string $jsonPath): string {
-  return "TRIM(LOWER(COALESCE(CASE WHEN JSON_VALID($columnExpr) THEN JSON_UNQUOTE(JSON_EXTRACT($columnExpr, '$jsonPath')) ELSE '' END, '')))";
-};
-$itemFeaturePositiveSql = static function (string $valueSql, array $excludeContains = []): string {
-  $sql = "($valueSql NOT IN ('', 'null', 'no', 'nie', 'nein', 'non', 'false', '0', 'n/a', '-', 'x', 'select', 'select...')";
-  foreach ($excludeContains as $needle) {
-    $needle = str_replace("'", "''", strtolower((string) $needle));
-    $sql .= " AND $valueSql NOT LIKE '%$needle%'";
-  }
-  return $sql . ')';
-};
-
+// Other item option filters only apply to the list.
 if ($fItemFeature === 'grip') {
   $gripInternalSql = $itemFeatureJsonValueSql('oif.internal_options_json', '$._print_grip');
   $gripSourceSql = $itemFeatureJsonValueSql('oif.options_json', '$."grip"');
@@ -1345,20 +1369,6 @@ if ($fItemFeature === 'grip') {
       AND oif.deleted_at IS NULL
       AND UPPER(TRIM(COALESCE(oif.item_type_code, ''))) = 'G'
       AND ($gripConditionSql)
-  )";
-} elseif ($fItemFeature === 'printed_ribs') {
-  $printedRibsInternalSql = $itemFeatureJsonValueSql('oif.internal_options_json', '$._seat_printed_ribs');
-  $printedRibsSourceSql = $itemFeatureJsonValueSql('oif.options_json', '$."printed-ribs"');
-  $printedRibsConditionSql = $itemFeaturePositiveSql($printedRibsInternalSql) . ' OR ' . $itemFeaturePositiveSql($printedRibsSourceSql);
-  $where[] = "EXISTS (
-    SELECT 1 FROM order_items oif
-    WHERE oif.order_id = o.id
-      AND oif.deleted_at IS NULL
-      AND UPPER(TRIM(COALESCE(oif.item_type_code, ''))) = 'S'
-      AND (
-        UPPER(TRIM(COALESCE(oif.custom_label, ''))) LIKE 'S_RIDGE%'
-        OR $printedRibsConditionSql
-      )
   )";
 } elseif ($fItemFeature === 'patch') {
   $patchAutoSql = $itemFeatureJsonValueSql('oif.options_json', '$._auto_generated');
@@ -1747,6 +1757,7 @@ if ($visibleCustomerIds) {
 }
 
 $orderDepartmentStatusMap = [];
+$quickItemCountsByOrder = [];
 if ($orderIds) {
   $placeholders = implode(',', array_fill(0, count($orderIds), '?'));
   $types = str_repeat('i', count($orderIds));
@@ -1797,6 +1808,9 @@ if ($orderIds) {
 
     foreach ($groupsByOrder as $orderId => $groups) {
       $orderDepartmentStatusMap[$orderId] = ordersResolveDepartmentStatusesFromGroups($conn, $groups);
+      $quickItemCountsByOrder[$orderId] = $quickItemStatusScope === ORDERS_QUICK_ITEM_STATUS_ALL
+        ? array_sum(array_map('count', $groups))
+        : count($groups[$quickItemStatusScope] ?? []);
     }
   }
 }
@@ -1810,6 +1824,38 @@ $deptOptions = [
 ];
 ?>
 <style>
+  .orders-quick-status-department {
+    padding: .5rem .75rem;
+    border-left: 3px solid #17a2b8;
+    background: rgba(23, 162, 184, .12);
+  }
+
+  .orders-quick-status-item + .orders-quick-status-department {
+    margin-top: .5rem;
+  }
+
+  .orders-quick-status-item {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(11rem, 34%);
+    align-items: start;
+    gap: .5rem 1rem;
+    padding: .8rem 0;
+  }
+
+  .orders-quick-status-item + .orders-quick-status-item {
+    border-top: 1px solid rgba(255, 255, 255, .15);
+  }
+
+  .orders-quick-status-item-name {
+    overflow-wrap: anywhere;
+  }
+
+  @media (max-width: 575.98px) {
+    .orders-quick-status-item {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
   table td,
   table th {
     vertical-align: middle;
@@ -2500,6 +2546,37 @@ $deptOptions = [
     line-height: 1.15;
   }
 
+  .orders-quicktabs .qtab.orders-print-filter-tab {
+    --status-color: #17a2b8;
+    --status-text-color: #102529;
+    flex-direction: column;
+    gap: 3px;
+    color: #e2f5f8;
+    background: rgba(23, 162, 184, .14);
+    border-color: rgba(23, 162, 184, .45);
+  }
+
+  .orders-quicktabs .qtab.orders-print-filter-tab:hover,
+  .orders-quicktabs .qtab.orders-print-filter-tab.active {
+    background: rgba(23, 162, 184, .25);
+  }
+
+  .orders-print-filter-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 2px 4px;
+    max-width: 100%;
+  }
+
+  .orders-print-filter-selection {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    font-size: 11px;
+    color: #c4eaf0;
+  }
+
   @media (max-width: 1399.98px) {
     .orders-item-tabs {
       grid-template-columns: auto repeat(6, minmax(0, 1fr));
@@ -2718,17 +2795,18 @@ $deptOptions = [
 
   <?php
   // ── Quick-tab helpers ────────────────────────────────────────────────────
+  // Quick print filters are shared across status tabs.
   function qtabIsActive(array $tabParams): bool
   {
-    global $fExcludeStatuses;
-    $filterKeys = ['status', 'date_mode', 'item_status', 'item_department', 'traffic_department', 'traffic_state', 'exclude_status', 'source', 'country', 'payment', 'shipping', 'priority', 'priority_due', 'date_from', 'date_to', 'worker', 'dept', 'cat', 'type', 'q', 'print_printer', 'print_material', 'print_finish', 'item_feature', 'pending_contact'];
+    global $fExcludeStatuses, $printedRibsFilterActive;
+    $filterKeys = ['status', 'date_mode', 'item_status', 'item_department', 'traffic_department', 'traffic_state', 'exclude_status', 'source', 'country', 'payment', 'shipping', 'priority', 'priority_due', 'date_from', 'date_to', 'worker', 'dept', 'cat', 'type', 'q', 'print_printer', 'item_feature', 'pending_contact'];
     foreach ($tabParams as $k => $v) {
       $actualValue = $k === 'exclude_status' ? $fExcludeStatuses : ($_GET[$k] ?? '');
       if ((string)$actualValue !== (string)$v)
         return false;
     }
     foreach ($filterKeys as $k) {
-      if (array_key_exists($k, $tabParams)) {
+      if (array_key_exists($k, $tabParams) || ($k === 'item_feature' && $printedRibsFilterActive)) {
         continue;
       }
       if (!empty($_GET[$k]))
@@ -2738,9 +2816,13 @@ $deptOptions = [
   }
   function qtabUrl(array $tabParams): string
   {
+    global $printedRibsFilterActive;
     $current = $_GET;
-    foreach (['status', 'date_mode', 'item_status', 'item_department', 'traffic_department', 'traffic_state', 'exclude_status', 'source', 'country', 'payment', 'shipping', 'priority', 'priority_due', 'date_from', 'date_to', 'worker', 'dept', 'cat', 'type', 'q', 'print_printer', 'print_material', 'print_finish', 'item_feature', 'pending_contact'] as $k) {
+    foreach (['status', 'date_mode', 'item_status', 'item_department', 'traffic_department', 'traffic_state', 'exclude_status', 'source', 'country', 'payment', 'shipping', 'priority', 'priority_due', 'date_from', 'date_to', 'worker', 'dept', 'cat', 'type', 'q', 'print_printer', 'pending_contact'] as $k) {
       unset($current[$k]);
+    }
+    if (!$printedRibsFilterActive) {
+      unset($current['item_feature']);
     }
     if (isset($tabParams['exclude_status']) && !empty($current['customer_id'])) {
       $current['customer_scope'] = 'open';
@@ -2812,7 +2894,20 @@ $deptOptions = [
   $quickTabRowsNarrow = max(1, (int) ceil($quickTabCount / 6));
   $quickTabRowsSmall = max(1, (int) ceil($quickTabCount / 3));
 
-  $itemQuickTabCount = count($itemQuickTabs);
+  $showPrintFilterTab = in_array($dpt, [2, 4], true); // Graphics and Production
+  $printFilterCount = (int) ($fPrintMat !== '') + (int) ($fPrintFin !== '') + (int) $printedRibsFilterActive;
+  $printFilterMaterial = $fPrintMat !== '' ? $fPrintMat : 'All';
+  $printFilterFinish = $fPrintFin !== '' ? $fPrintFin : 'All';
+  $printFilterSelection = [];
+  if ($fPrintMat !== '' || $fPrintFin !== '') {
+    $printFilterSelection[] = "$printFilterMaterial / $printFilterFinish";
+  }
+  if ($printedRibsFilterActive) {
+    $printFilterSelection[] = 'Printed Ribs';
+  }
+  $printFilterLabel = "Print filters. Material: $printFilterMaterial. Finish: $printFilterFinish"
+    . ($printedRibsFilterActive ? '. Printed Ribs selected' : '');
+  $itemQuickTabCount = count($itemQuickTabs) + (int) $showPrintFilterTab;
   $itemQuickTabRows = max(1, (int) ceil($itemQuickTabCount / 12));
   $itemQuickTabRowsMedium = max(1, (int) ceil($itemQuickTabCount / 6));
   $itemQuickTabRowsSmall = max(1, (int) ceil($itemQuickTabCount / 3));
@@ -2843,11 +2938,29 @@ $deptOptions = [
         </a>
       <?php endforeach; ?>
     </div>
-    <?php if ($itemQuickTabs): ?>
+    <?php if ($itemQuickTabs || $showPrintFilterTab): ?>
       <div class="orders-quicktabs orders-item-tabs"
         style="--orders-item-tab-rows: <?= (int) $itemQuickTabRows ?>; --orders-item-tab-rows-medium: <?= (int) $itemQuickTabRowsMedium ?>; --orders-item-tab-rows-small: <?= (int) $itemQuickTabRowsSmall ?>;"
-        aria-label="Department item statuses">
-        <span class="orders-tab-row-label"><?= htmlspecialchars($itemQuickTabGroupLabel) ?></span>
+        aria-label="<?= $showPrintFilterTab ? 'Department item statuses and print filters' : 'Department item statuses' ?>">
+        <span class="orders-tab-row-label"><?= htmlspecialchars($itemQuickTabs ? $itemQuickTabGroupLabel : ($dpt === 2 ? 'Graphics' : 'Production')) ?></span>
+        <?php if ($showPrintFilterTab): ?>
+          <button type="button" class="qtab orders-print-filter-tab<?= $printFilterCount > 0 ? ' active' : '' ?>"
+            id="ordersPrintFilterTab" aria-haspopup="dialog" aria-controls="ordersPrintFiltersModal"
+            <?php if ($printFilterCount > 0): ?>
+              aria-label="<?= htmlspecialchars($printFilterLabel, ENT_QUOTES, 'UTF-8') ?>"
+            <?php endif; ?>>
+            <span class="orders-print-filter-heading">
+              <i class="fas fa-print" aria-hidden="true"></i>
+              <span>Print filters</span>
+              <?php if ($printFilterCount > 0): ?>
+                <span class="qtab-badge" aria-hidden="true"><?= $printFilterCount ?></span>
+              <?php endif; ?>
+            </span>
+            <?php if ($printFilterCount > 0): ?>
+              <span class="orders-print-filter-selection"><?= htmlspecialchars(implode(' · ', $printFilterSelection), ENT_QUOTES, 'UTF-8') ?></span>
+            <?php endif; ?>
+          </button>
+        <?php endif; ?>
         <?php foreach ($itemQuickTabs as $tab): ?>
           <a href="<?= htmlspecialchars(qtabUrl($tab['params'])) ?>"
             class="qtab <?= qtabIsActive($tab['params']) ? 'active' : '' ?> <?= (int)$tab['count'] === 0 ? 'is-empty' : 'has-orders' ?>"
@@ -3637,7 +3750,6 @@ $deptOptions = [
         <thead>
           <tr style="background:#343a40;color:#fff;">
             <th class="text-center" width="5%">Import</th>
-            <th class="text-center" width="5%">Date</th>
             <th class="text-center" width="<?= $isPendingContactView ? '3%' : '4%' ?>" title="Custom order owner / manual workflow override">
               <i class="fas fa-user-circle" aria-hidden="true"></i><span class="sr-only">Owner / override</span>
             </th>
@@ -3650,6 +3762,9 @@ $deptOptions = [
             <?php endif; ?>
             <th class="text-center">Semafor</th>
             <th class="text-center">Priority</th>
+            <?php if ($quickItemStatusScope !== ''): ?>
+              <th class="text-center text-nowrap">Item status</th>
+            <?php endif; ?>
             <th class="text-center">Status</th>
             <?php if ($isPendingContactView): ?>
               <th class="pending-contact-last-column">Last contact</th>
@@ -3775,22 +3890,6 @@ $deptOptions = [
                   —
                 <?php endif; ?>
               </td>
-              <td class="text-center">
-                <?php
-                $dateRaw = $productionQueueDate;
-                if (!empty($dateRaw)) {
-                  $dt = new DateTime($dateRaw);
-                  $originalOrderDate = (string) ($row['order_date'] ?? '');
-                  $dateTitle = !empty($row['production_started_at']) && $originalOrderDate !== ''
-                    ? 'Production: ' . $dt->format('d.m.Y H:i:s') . '; Order: ' . (new DateTime($originalOrderDate))->format('d.m.Y H:i:s')
-                    : '';
-                  echo '<span' . ($dateTitle !== '' ? ' title="' . htmlspecialchars($dateTitle, ENT_QUOTES, 'UTF-8') . '"' : '') . '>'
-                    . $dt->format('d.m.Y') . '</span>';
-                } else {
-                  echo '—';
-                }
-                ?>
-              </td>
               <td class="text-center" data-workflow-people-cell="<?= $orderId ?>">
                 <?= ordersRenderWorkflowPeople($row) ?>
               </td>
@@ -3853,7 +3952,7 @@ $deptOptions = [
                   <?php endif; ?>
                 </span>
               </td>
-              <td class="text-center">
+              <td class="text-center" data-order-country-cell>
                 <?php
                 $cc = $rowCountryCode;
 
@@ -4030,6 +4129,20 @@ $deptOptions = [
                   </button>
                 <?php endif; ?>
               </td>
+              <?php if ($quickItemStatusScope !== ''): ?>
+                <?php
+                $quickItemCount = $quickItemCountsByOrder[$orderId] ?? 0;
+                $quickOrderNumber = (string) ($row['order_number'] ?? $row['external_order_id'] ?? $orderId);
+                ?>
+                <td class="text-center text-nowrap" data-quick-item-status-cell>
+                  <button type="button" class="btn btn-xs btn-outline-info js-quick-item-status"
+                    data-order-id="<?= $orderId ?>" data-order-number="<?= htmlspecialchars($quickOrderNumber, ENT_QUOTES, 'UTF-8') ?>"
+                    aria-haspopup="dialog" aria-label="Edit item statuses for order <?= htmlspecialchars($quickOrderNumber, ENT_QUOTES, 'UTF-8') ?>"<?= $quickItemCount === 0 ? ' hidden' : '' ?>>
+                    <i class="fas fa-tasks mr-1" aria-hidden="true"></i><span data-quick-item-count><?= $quickItemCount ?></span>
+                  </button>
+                  <span class="text-muted" data-quick-item-empty<?= $quickItemCount !== 0 ? ' hidden' : '' ?>>—</span>
+                </td>
+              <?php endif; ?>
               <?php
               $status = strtoupper((string) ($row['status'] ?? ''));
               $statusLabel = ordersGetStatusLabel($conn, 'order', $status);
@@ -4122,6 +4235,81 @@ $deptOptions = [
   </div>
 </div>
 <?php require __DIR__ . '/orders_pending_contact_modal.php'; ?>
+<?php if ($showPrintFilterTab): ?>
+  <?php
+  $printFilterBaseQuery = array_filter($_GET, static fn($value): bool => is_scalar($value) && (string) $value !== '');
+  $printFilterBaseQuery['page'] = $page;
+  unset($printFilterBaseQuery['print_material'], $printFilterBaseQuery['print_finish']);
+  if ($printedRibsFilterActive) {
+    unset($printFilterBaseQuery['item_feature']);
+  }
+  $printFilterFields = [
+    'print_material' => ['label' => 'Material', 'options' => $printMaterialOptions, 'selected' => $fPrintMat],
+    'print_finish' => ['label' => 'Finish', 'options' => $printFinishOptions, 'selected' => $fPrintFin],
+  ];
+  ?>
+  <div class="modal" id="ordersPrintFiltersModal" tabindex="-1" role="dialog" aria-hidden="true" aria-labelledby="ordersPrintFiltersTitle">
+    <div class="modal-dialog modal-dialog-centered" role="document">
+      <form method="get" class="modal-content bg-dark text-light">
+        <?php foreach ($printFilterBaseQuery as $name => $value): ?>
+          <?php if ($name !== 'item_feature'): ?>
+            <input type="hidden" name="<?= htmlspecialchars($name, ENT_QUOTES, 'UTF-8') ?>" value="<?= htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8') ?>">
+          <?php endif; ?>
+        <?php endforeach; ?>
+        <div class="modal-header">
+          <h5 class="modal-title" id="ordersPrintFiltersTitle">Print filters</h5>
+          <button type="button" class="close text-light" data-close-print-filters aria-label="Close">&times;</button>
+        </div>
+        <div class="modal-body">
+          <div class="row">
+            <?php foreach ($printFilterFields as $name => $field): ?>
+              <div class="form-group col-sm-4 mb-sm-0">
+                <label for="quick-<?= $name ?>"><?= htmlspecialchars($field['label']) ?></label>
+                <select class="form-control" id="quick-<?= $name ?>" name="<?= $name ?>">
+                  <?= fOpt('', '— All —', $field['selected']) ?>
+                  <?php if ($field['selected'] !== '' && !in_array($field['selected'], $field['options'], true)): ?>
+                    <?= fOpt($field['selected'], $field['selected'], $field['selected']) ?>
+                  <?php endif; ?>
+                  <?php foreach ($field['options'] as $option): ?>
+                    <?= fOpt($option, $option, $field['selected']) ?>
+                  <?php endforeach; ?>
+                </select>
+              </div>
+            <?php endforeach; ?>
+            <div class="form-group col-sm-4 mb-sm-0">
+              <label for="quick-printed-ribs">Printed Ribs</label>
+              <select class="form-control" id="quick-printed-ribs" name="item_feature">
+                <?= fOpt($printedRibsFilterActive ? '' : $fItemFeature, '— All —', $fItemFeature) ?>
+                <?= fOpt('printed_ribs', 'Yes', $fItemFeature) ?>
+              </select>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <?php if ($printFilterCount > 0): ?>
+            <a class="btn btn-outline-secondary mr-auto" href="?<?= htmlspecialchars(http_build_query($printFilterBaseQuery), ENT_QUOTES, 'UTF-8') ?>">Clear print filters</a>
+          <?php endif; ?>
+          <button type="button" class="btn btn-secondary" data-close-print-filters>Cancel</button>
+          <button type="submit" class="btn btn-primary">Apply filters</button>
+        </div>
+      </form>
+    </div>
+  </div>
+<?php endif; ?>
+<?php if ($quickItemStatusScope !== ''): ?>
+  <div class="modal" id="quickItemStatusModal" tabindex="-1" role="dialog" aria-hidden="true"
+    aria-labelledby="quickItemStatusTitle" data-csrf-token="<?= htmlspecialchars($_SESSION['orders_quick_status_csrf'], ENT_QUOTES, 'UTF-8') ?>">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable" role="document">
+      <div class="modal-content bg-dark text-light">
+        <div class="modal-header">
+          <h5 class="modal-title" id="quickItemStatusTitle">Item status</h5>
+          <button type="button" class="close text-light" data-dismiss="modal" data-bs-dismiss="modal" aria-label="Close">&times;</button>
+        </div>
+        <div class="modal-body" data-quick-item-status-list></div>
+      </div>
+    </div>
+  </div>
+<?php endif; ?>
 <div class="modal fade" id="inviteModal" tabindex="-1" role="dialog" aria-labelledby="inviteModalLabel"
   aria-hidden="true">
   <div class="modal-dialog modal-md" role="document">
@@ -4442,7 +4630,7 @@ $deptOptions = [
   $(document).on('click', '.order-row', function (e) {
 
     // ak klikol na tlačidlo alebo ikonku → ignoruj
-    if ($(e.target).closest('button, a, .btn, .priority-badge-clickable').length) {
+    if ($(e.target).closest('button, a, .btn, .priority-badge-clickable, [data-quick-item-status-cell]').length) {
       return;
     }
 
@@ -4865,7 +5053,7 @@ $deptOptions = [
           }).append($('<i>', {
             class: 'fas fa-exclamation-triangle',
             'aria-hidden': 'true'
-          })).append(document.createTextNode(' Missing ' + customsLabel)).appendTo($orderRow.children('td').eq(4));
+          })).append(document.createTextNode(' Missing ' + customsLabel)).appendTo($orderRow.children('[data-order-country-cell]'));
         }
 
         reloadOrderDetail(orderId);
@@ -4953,7 +5141,7 @@ $deptOptions = [
 
   $(document)
     .off('click.orderDetailCopyInline')
-    .on('click.orderDetailCopyInline', '.btn-copy-inline[data-copy]', function (e) {
+    .on('click.orderDetailCopyInline', '.btn-copy-inline[data-copy]:not(.order-header-number)', function (e) {
       e.preventDefault();
       e.stopPropagation();
 
@@ -5856,6 +6044,7 @@ $deptOptions = [
     }
 
     $body.prop('hidden', false);
+    $form.find('[data-bike-category-picker]').prop('hidden', $subcategorySelect.find('option:selected').is('[data-description-job]'));
     $form.find('[data-builder-type-badge]').text(type);
     $form.find('[data-builder-row]').addClass('item-type-' + type);
 
@@ -5988,68 +6177,6 @@ $deptOptions = [
 
     }, 'json').fail(() => {
       alert('Update request failed');
-    });
-  });
-  $(document).on('change.orderDetailActions', '.item-status-select', function () {
-    const $select = $(this);
-    const itemId = $select.data('item-id');
-    const status = $select.val();
-
-    const note = $('.item-waiting-note[data-item-id="' + itemId + '"]').val() || '';
-    const expectedDate = $('.item-expected-date[data-item-id="' + itemId + '"]').val() || '';
-
-    $select.prop('disabled', true);
-
-    $.ajax({
-      url: 'scripts/orders/update_item_status.php',
-      method: 'POST',
-      dataType: 'json',
-      data: {
-        item_id: itemId,
-        status: status,
-        note: note,
-        expected_date: expectedDate
-      },
-      success: function (resp) {
-        $select.prop('disabled', false);
-
-        if (!resp || !resp.success) {
-          alert(resp && resp.message ? resp.message : 'Status update failed');
-          return;
-        }
-
-        // Aplikujeme semafor priamo z odpovede — bez reloadu
-        if (resp.traffic_summary && resp.order_id) {
-          applyTrafficSummaryToRow(
-            resp.order_id,
-            resp.traffic_summary,
-            resp.order_status,
-            resp.department_statuses,
-            resp.department_labels,
-            resp.department_colors,
-            {
-              html: resp.status_html,
-              label: resp.order_status_label,
-              color: resp.order_status_color,
-              statusOverride: resp.status_override
-            }
-          );
-        }
-
-        // Refreshneme len otvorený detail panel
-        const orderId = resp.order_id || 0;
-        if (orderId && $('#detail-' + orderId).length) {
-          reloadOrderDetail(orderId);
-          return;
-        }
-
-        location.reload();
-      },
-      error: function (xhr) {
-        $select.prop('disabled', false);
-        console.log(xhr.responseText);
-        alert('Status update request failed');
-      }
     });
   });
   $(document)
@@ -6408,6 +6535,19 @@ $deptOptions = [
   }
   $(document).on('change', '#ordersFilterForm select', function () {
     $('#ordersFilterForm').trigger('submit');
+  });
+
+  $(document).on('click.ordersPrintFilters', '#ordersPrintFilterTab', function () {
+    const $tab = $(this);
+    const $modal = $('#ordersPrintFiltersModal');
+    $modal.find('form')[0].reset();
+    $modal.one('shown.bs.modal', function () { $('#quick-print_material').trigger('focus'); });
+    $modal.one('hidden.bs.modal', function () { $tab.trigger('focus'); });
+    $modal.modal('show', this);
+  });
+
+  $(document).on('click.ordersPrintFilters', '#ordersPrintFiltersModal [data-close-print-filters]', function () {
+    $('#ordersPrintFiltersModal').modal('hide');
   });
 
   $(function () {

@@ -89,19 +89,6 @@ function manualItemGraphicsSubcategoryForType(string $itemTypeCode, string $sele
   return manualItemNormalizeGraphicsSubcategory($selectedSubcategory);
 }
 
-function manualItemBuilderSpecLabel(string $itemTypeCode, array $definition): string
-{
-  $label = trim((string) ($definition['label'] ?? $definition['spec_key'] ?? ''));
-  $sourceKey = trim((string) ($definition['source_key'] ?? ''));
-  $itemTypeCode = strtoupper(trim($itemTypeCode));
-
-  if ($itemTypeCode === 'G' && $sourceKey === 'note') {
-    return 'Buyer Note';
-  }
-
-  return $label;
-}
-
 function manualItemRenderSpecFieldInput(mysqli $conn, array $definition): string
 {
   $specKey = trim((string) ($definition['spec_key'] ?? ''));
@@ -128,8 +115,14 @@ function manualItemFieldDefinitions(mysqli $conn, string $itemTypeCode, string $
 
   $targetSubcategory = manualItemGraphicsSubcategoryForType($itemTypeCode, $selectedGraphicsSubcategory);
   $definitions = productSpecFieldDefinitions($conn, $department);
+  if (isset(GRAPHICS_DESCRIPTION_SUBCATEGORIES[$targetSubcategory])) {
+    return productSpecGraphicsDescriptionFields($definitions);
+  }
   $filtered = [];
   foreach ($definitions as $definition) {
+    if (productSpecDefinitionIsItemNote($definition)) {
+      continue;
+    }
     $fieldSubcategory = '';
     if ($department === 'G') {
       $fieldSubcategory = manualItemGraphicsSubcategoryFromSpecKey(
@@ -172,20 +165,14 @@ function manualItemPayloadFromPost(mysqli $conn, string $type): array
   $targetSubcategory = manualItemGraphicsSubcategoryForType($type, (string) ($_POST['graphics_subcategory'] ?? ''));
   $definitions = $department !== '' ? manualItemFieldDefinitions($conn, $type, $targetSubcategory) : [];
 
-  $options = [
-    '_manual' => true,
-    'category_info' => trim((string) ($_POST['category_info'] ?? '')),
-  ];
+  $descriptionJob = isset(GRAPHICS_DESCRIPTION_SUBCATEGORIES[$targetSubcategory]);
+  $options = ['_manual' => true];
 
-  foreach ([
-    'category_brand' => 'category_brand',
-    'category_model' => 'category_model',
-    'category_year_range' => 'category_year_range',
-    'category_modelcode' => 'category_modelcode',
-  ] as $postKey => $optionKey) {
-    $value = trim((string) ($_POST[$postKey] ?? ''));
-    if ($value !== '') {
-      $options[$optionKey] = $value;
+  if ($descriptionJob) {
+    $options[PRODUCT_SPEC_PRODUCTION_DESCRIPTION_KEY] = productSpecProductionDescriptionFromPost();
+  } else {
+    foreach (['category_info', 'category_brand', 'category_model', 'category_year_range', 'category_modelcode'] as $key) {
+      $options[$key] = trim((string) ($_POST[$key] ?? ''));
     }
   }
 
@@ -231,6 +218,9 @@ function manualItemPayloadFromPost(mysqli $conn, string $type): array
     'option_my_item_note' => 'my-item-note',
   ];
   foreach ($legacyMap as $postKey => $sourceKey) {
+    if ($descriptionJob && !in_array($sourceKey, ['base-material', 'graphics-finish'], true)) {
+      continue;
+    }
     if (isset($options[$sourceKey])) {
       continue;
     }

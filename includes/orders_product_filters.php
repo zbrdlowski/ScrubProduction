@@ -7,6 +7,7 @@ function ordersItemTypeFilterLabels(): array
 {
   return [
     'G' => 'G - Graphics',
+  ] + GRAPHICS_DESCRIPTION_SUBCATEGORIES + [
     'T' => 'T - TFP / Trim Kits',
     'M' => 'M - Bike Mats',
     'TM' => 'T + M - Trim Kits & Bike Mats',

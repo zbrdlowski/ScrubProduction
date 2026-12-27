@@ -39,25 +39,22 @@ if (!$customOrdersCanManage && !customOrdersCanWorkerSetOrderStatus($requestedSt
 }
 
 try {
-  $autoAssignedOfficialNumber = '';
-  if ($requestedStatus === 'DRAFT_X' && trim((string) ($existing['official_order_number'] ?? '')) === '') {
-    $autoAssignedOfficialNumber = customOrdersAssignOfficialNumber($conn, $orderId, 'SO', $userId);
-  }
-
-  customOrdersSaveStatus($conn, $orderId, $requestedStatus, $userId);
+  $numberComplexity = customOrdersComplexityLevel($_POST['number_complexity_level'] ?? null);
+  $saved = customOrdersSaveStatus($conn, $orderId, $requestedStatus, $userId, $numberComplexity);
 
   $finish([
     'ok' => true,
     'status' => $requestedStatus,
     'label' => (string) ($statuses[$requestedStatus] ?? $requestedStatus),
     'internal_code' => (string) ($existing['internal_code'] ?? ''),
-    'official_order_number' => $autoAssignedOfficialNumber !== ''
-      ? $autoAssignedOfficialNumber
-      : (string) ($existing['official_order_number'] ?? ''),
-    'message' => $autoAssignedOfficialNumber !== ''
-      ? 'Custom order status saved. Official SO assigned: ' . $autoAssignedOfficialNumber . '.'
+    'official_order_number' => $saved['official_order_number'],
+    'complexity_level' => $saved['complexity_level'],
+    'message' => $saved['assigned_now']
+      ? 'Custom order status saved. Official SO assigned: ' . $saved['official_order_number'] . '.'
       : 'Custom order status saved.',
   ]);
+} catch (DomainException $e) {
+  $finish(['ok' => false, 'message' => $e->getMessage()], 422);
 } catch (Throwable $e) {
   $finish(['ok' => false, 'message' => $e->getMessage()], 500);
 }
