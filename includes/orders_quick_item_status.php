@@ -13,11 +13,14 @@ function ordersQuickItemStatusScope(): string
         return '';
     }
 
-    return match ((int) ($_SESSION['dpt'] ?? 0)) {
-        2, 4 => 'G', // Graphics Designer, Production
-        6 => 'P',    // Plastics
-        default => auth_can('orders.admin') ? ORDERS_QUICK_ITEM_STATUS_ALL : '',
-    };
+    $department = (int) ($_SESSION['dpt'] ?? 0);
+    if ($department === 2 || $department === 4) {
+        return 'G'; // Graphics Designer, Production
+    }
+    if ($department === 6) {
+        return 'P'; // Plastics
+    }
+    return auth_can('orders.admin') ? ORDERS_QUICK_ITEM_STATUS_ALL : '';
 }
 
 function ordersQuickItemStatusAllows(array $item, string $scope): bool

@@ -505,7 +505,8 @@ function ordersGetStatusColor(mysqli $conn, string $scope, string $code, ?string
     return $color !== '' ? $color : null;
 }
 
-function ordersStatusCountQuery(mysqli $conn, string $sql, string $types, array $params): mysqli_result|false
+/** @return mysqli_result|false */
+function ordersStatusCountQuery(mysqli $conn, string $sql, string $types, array $params)
 {
     if ($types === '') {
         return $conn->query($sql);
