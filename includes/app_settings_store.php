@@ -25,7 +25,45 @@ function appSettingsDefinitions(): array
             'enabled' => ['type' => 'bool', 'default' => '0', 'label' => 'API access'],
             'BASE_API_TOKEN' => ['type' => 'secret', 'default' => '', 'label' => 'API token'],
         ],
+        'sftp' => [
+            'SFTP_HOST' => ['type' => 'host', 'default' => '', 'label' => 'Host', 'required' => false, 'max' => 253],
+            'SFTP_PORT' => ['type' => 'int', 'default' => '22', 'label' => 'Port', 'min' => 1, 'max' => 65535],
+            'SFTP_USERNAME' => ['type' => 'text', 'default' => '', 'label' => 'Username', 'required' => false, 'max' => 255],
+            'SFTP_AUTH_METHOD' => ['type' => 'enum', 'default' => 'password', 'label' => 'Authentication', 'options' => ['password' => 'Password', 'key' => 'SSH key']],
+            'SFTP_PASSWORD' => ['type' => 'secret', 'default' => '', 'label' => 'Password', 'preserve_spaces' => true],
+            'SFTP_PRIVATE_KEY_PATH' => [
+                'type' => 'text', 'default' => '', 'label' => 'Private key path', 'required' => false, 'max' => 1024,
+                'pattern' => '~^/~', 'format_error' => 'Enter an absolute path on the server for the SSH private key.',
+            ],
+            'SFTP_PRIVATE_KEY_PASSPHRASE' => ['type' => 'secret', 'default' => '', 'label' => 'Private key passphrase', 'preserve_spaces' => true],
+            'SFTP_HOST_KEY_FINGERPRINT' => [
+                'type' => 'text', 'default' => '', 'label' => 'Server host key fingerprint', 'required' => false, 'max' => 51,
+                'pattern' => '~\ASHA256:[A-Za-z0-9+/]{43}=?\z~', 'format_error' => 'Enter the server host key fingerprint in OpenSSH SHA256 format.',
+                'help' => 'Use the SHA256 fingerprint provided by the SFTP server administrator.',
+            ],
+            'SFTP_KNOWN_HOSTS_PATH' => [
+                'type' => 'text', 'default' => '', 'label' => 'Known hosts file path', 'required' => false, 'max' => 1024,
+                'pattern' => '~^/~', 'format_error' => 'Enter an absolute path on the server for the known hosts file.',
+                'help' => 'Use a trusted OpenSSH known_hosts file as an alternative to the fingerprint.',
+            ],
+            'SFTP_REMOTE_DIRECTORY' => ['type' => 'text', 'default' => '', 'label' => 'Remote directory', 'required' => false, 'max' => 1024],
+        ],
+        'smtp' => [
+            'SMTP_HOST' => ['type' => 'host', 'default' => '', 'label' => 'Host', 'required' => false, 'max' => 253],
+            'SMTP_PORT' => ['type' => 'int', 'default' => '587', 'label' => 'Port', 'min' => 1, 'max' => 65535],
+            'SMTP_ENCRYPTION' => ['type' => 'enum', 'default' => 'starttls', 'label' => 'Encryption', 'options' => ['starttls' => 'STARTTLS', 'tls' => 'Implicit TLS']],
+            'SMTP_AUTH_METHOD' => ['type' => 'enum', 'default' => 'password', 'label' => 'Authentication', 'options' => ['password' => 'Username and password', 'none' => 'No authentication']],
+            'SMTP_USERNAME' => ['type' => 'text', 'default' => '', 'label' => 'Username', 'required' => false, 'max' => 255],
+            'SMTP_PASSWORD' => ['type' => 'secret', 'default' => '', 'label' => 'Password', 'preserve_spaces' => true],
+            'SMTP_FROM_EMAIL' => ['type' => 'email', 'default' => '', 'label' => 'Sender email', 'required' => false, 'max' => 254],
+            'SMTP_FROM_NAME' => ['type' => 'text', 'default' => '', 'label' => 'Sender name', 'required' => false, 'max' => 120],
+        ],
     ];
+}
+
+function appSettingsCanTestConnection(string $section): bool
+{
+    return in_array($section, ['fedex', 'base', 'sftp', 'smtp'], true);
 }
 
 final class AppSettingsStore
@@ -162,11 +200,14 @@ final class AppSettingsStore
 
     public function integrationEnabled(string $section): bool
     {
-        if (!in_array($section, ['fedex', 'base'], true) || !$this->networkAllowed()) {
+        if (!appSettingsCanTestConnection($section) || !$this->networkAllowed()) {
             return false;
         }
         if ($section === 'fedex' && $this->row($section) === null) {
             return $this->legacyAllowed() && $this->fedexValue('FEDEX_CLIENT_ID') !== '' && $this->fedexValue('FEDEX_CLIENT_SECRET') !== '';
+        }
+        if ($section === 'sftp' || $section === 'smtp') {
+            return $this->values($section)[strtoupper($section) . '_HOST'] !== '';
         }
         return $this->values($section)['enabled'] === '1';
     }
@@ -212,14 +253,19 @@ final class AppSettingsStore
             }
             $value = trim((string) ($input[$key] ?? ($old[$key] ?? $field['default'])));
             if ($field['type'] === 'secret') {
-                $replacement = trim((string) ($input[$key] ?? ''));
+                $replacement = (string) ($input[$key] ?? '');
+                $preserveSpaces = $field['preserve_spaces'] ?? false;
+                if (!$preserveSpaces) {
+                    $replacement = trim($replacement);
+                }
                 if (in_array($key, $clearSecrets, true)) {
                     if ($replacement !== '') {
                         throw new InvalidArgumentException('Choose either replacement or removal for ' . $field['label'] . '.');
                     }
                     $value = '';
                 } elseif ($replacement !== '') {
-                    if (strlen($replacement) > 4096 || preg_match('/[\x00-\x20\x7f]/', $replacement)) {
+                    $invalidCharacters = $preserveSpaces ? '/[\x00-\x1f\x7f]/' : '/[\x00-\x20\x7f]/';
+                    if (strlen($replacement) > 4096 || preg_match($invalidCharacters, $replacement)) {
                         throw new InvalidArgumentException('Invalid credential format.');
                     }
                     $value = $this->encrypt($replacement, $section . ':' . $key);
@@ -237,8 +283,23 @@ final class AppSettingsStore
                 $value = (string) (int) $value;
             } elseif ($field['type'] === 'timezone' && !in_array($value, DateTimeZone::listIdentifiers(), true)) {
                 throw new InvalidArgumentException('Invalid time zone.');
-            } elseif ($field['type'] === 'text' && ($value === '' || mb_strlen($value) > 80 || preg_match('/[\x00-\x1f\x7f]/', $value))) {
-                throw new InvalidArgumentException('Application name must contain 1 to 80 characters.');
+            } elseif (in_array($field['type'], ['text', 'host', 'email'], true)) {
+                $maxLength = $field['max'] ?? 80;
+                if (($value === '' && ($field['required'] ?? true))
+                    || mb_strlen($value) > $maxLength || preg_match('/[\x00-\x1f\x7f]/', $value)) {
+                    throw new InvalidArgumentException($field['label'] . ' must contain '
+                        . (($field['required'] ?? true) ? '1 to ' : 'at most ') . $maxLength . ' characters.');
+                }
+                if ($value !== '' && $field['type'] === 'host'
+                    && !filter_var($value, FILTER_VALIDATE_IP) && !filter_var($value, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME)) {
+                    throw new InvalidArgumentException('Enter a host name or IP address without a scheme or port.');
+                }
+                if ($value !== '' && $field['type'] === 'email' && !filter_var($value, FILTER_VALIDATE_EMAIL)) {
+                    throw new InvalidArgumentException('Enter a valid sender email address.');
+                }
+                if ($value !== '' && isset($field['pattern']) && !preg_match($field['pattern'], $value)) {
+                    throw new InvalidArgumentException($field['format_error']);
+                }
             }
             $values[$key] = $value;
             if (!array_key_exists($key, $old) || $old[$key] !== $value) {
@@ -257,7 +318,7 @@ final class AppSettingsStore
                 }
             }
         }
-        if ($section !== 'general' && $values['enabled'] === '1') {
+        if (($values['enabled'] ?? '') === '1') {
             foreach (appSettingsDefinitions()[$section] as $key => $field) {
                 if ($field['type'] === 'secret') {
                     if ($values[$key] === '') {

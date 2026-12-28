@@ -4,8 +4,10 @@ require_once __DIR__ . '/app_settings_store.php';
 
 function appRenderSettings(AppSettingsStore $store, string $section, string $csrf, ?array $flash = null): void
 {
-    $labels = ['general' => 'General', 'fedex' => 'FedEx', 'base' => 'Base.com', 'cron' => 'Cron Run History'];
-    $icons = ['general' => 'sliders-h', 'fedex' => 'shipping-fast', 'base' => 'plug', 'cron' => 'history'];
+    $labels = ['general' => 'General', 'fedex' => 'FedEx', 'base' => 'Base.com', 'sftp' => 'SFTP', 'smtp' => 'SMTP', 'cron' => 'Cron Run History'];
+    $icons = ['general' => 'sliders-h', 'fedex' => 'shipping-fast', 'base' => 'plug', 'sftp' => 'server', 'smtp' => 'envelope', 'cron' => 'history'];
+    $canTestConnection = appSettingsCanTestConnection($section);
+    $testEnabled = $canTestConnection && $store->integrationEnabled($section);
     if ($section !== 'cron') {
         $fields = appSettingsDefinitions()[$section];
         $values = $store->values($section);
@@ -36,7 +38,7 @@ function appRenderSettings(AppSettingsStore $store, string $section, string $csr
         <h3><?= $e($labels[$section]) ?></h3>
         <span class="as-meta">Source: <?= $row !== null ? 'Database' : ($section === 'fedex' && $store->legacyAllowed() ? 'Server environment' : 'Defaults') ?></span>
       </div>
-      <form method="post" action="scripts/admin/app_settings.php" autocomplete="off" class="as-form">
+      <form method="post" action="scripts/admin/app_settings.php" autocomplete="off" class="as-form" id="as-settings-form">
         <input type="hidden" name="csrf" value="<?= $e($csrf) ?>">
         <input type="hidden" name="section" value="<?= $e($section) ?>">
         <input type="hidden" name="action" value="save">
@@ -61,25 +63,42 @@ function appRenderSettings(AppSettingsStore $store, string $section, string $csr
               <input id="<?= $id ?>" class="form-control" type="password" name="values[<?= $e($key) ?>]" value="" maxlength="4096" autocomplete="new-password" spellcheck="false" placeholder="<?= $values[$key] !== '' ? 'Stored' : 'Not configured' ?>" title="Leave blank to keep the stored credential">
               <label class="as-clear"><input type="checkbox" name="clear[]" value="<?= $e($key) ?>"> Remove stored <?= $e(strtolower($field['label'])) ?></label>
             <?php else: ?>
-              <input id="<?= $id ?>" class="form-control" type="<?= $field['type'] === 'int' ? 'number' : 'text' ?>" name="values[<?= $e($key) ?>]" value="<?= $e($values[$key]) ?>" required <?= $field['type'] === 'int' ? 'min="' . $field['min'] . '" max="' . $field['max'] . '" step="1"' : 'maxlength="80"' ?>>
+              <?php $inputType = ['int' => 'number', 'email' => 'email'][$field['type']] ?? 'text'; ?>
+              <input id="<?= $id ?>" class="form-control" type="<?= $inputType ?>" name="values[<?= $e($key) ?>]" value="<?= $e($values[$key]) ?>"
+                <?= ($field['required'] ?? true) ? 'required' : '' ?>
+                <?= $field['type'] === 'int' ? 'min="' . $field['min'] . '" max="' . $field['max'] . '" step="1"' : 'maxlength="' . ($field['max'] ?? 80) . '"' ?>
+                <?= isset($field['help']) ? 'aria-describedby="' . $id . '-help"' : '' ?>>
             <?php endif; ?>
           <?php endif; ?>
+          <?php if (isset($field['help'])): ?><small class="form-text text-muted" id="<?= $id ?>-help"><?= $e($field['help']) ?></small><?php endif; ?>
           </div>
         <?php endforeach; ?>
         </div>
-        <div class="as-actions">
-          <button type="submit" class="btn btn-info"><i class="fas fa-save" aria-hidden="true"></i> Save settings</button>
-          <button type="reset" class="btn btn-outline-secondary as-icon-button" aria-label="Reset" title="Discard unsaved changes"><i class="fas fa-undo" aria-hidden="true"></i></button>
-          <?php if ($section !== 'general'): ?>
-          <span title="<?= $store->integrationEnabled($section) ? 'Test saved credentials' : 'Integration is disabled or external API access is blocked' ?>"><button type="submit" form="as-test-form" class="btn btn-outline-info" <?= $store->integrationEnabled($section) ? '' : 'disabled' ?>><i class="fas fa-plug" aria-hidden="true"></i> Test connection</button></span>
-          <?php endif; ?>
-        </div>
       </form>
-      <?php if ($section !== 'general'): ?>
+      <?php if ($canTestConnection): ?>
       <form method="post" action="scripts/admin/app_settings.php" id="as-test-form">
         <input type="hidden" name="csrf" value="<?= $e($csrf) ?>"><input type="hidden" name="section" value="<?= $e($section) ?>"><input type="hidden" name="action" value="test">
+        <?php if ($section === 'smtp'): ?>
+        <div class="as-fields mt-3">
+          <div class="as-field">
+            <label for="as-test-recipient">Test email recipient</label>
+            <input id="as-test-recipient" class="form-control" type="email" name="test_recipient" maxlength="254"
+              autocomplete="off" required <?= $testEnabled ? '' : 'disabled' ?>>
+          </div>
+        </div>
+        <?php endif; ?>
       </form>
       <?php endif; ?>
+      <div class="as-actions">
+        <button type="submit" form="as-settings-form" class="btn btn-info"><i class="fas fa-save" aria-hidden="true"></i> Save settings</button>
+        <button type="reset" form="as-settings-form" class="btn btn-outline-secondary as-icon-button" aria-label="Reset" title="Discard unsaved changes"><i class="fas fa-undo" aria-hidden="true"></i></button>
+        <?php if ($canTestConnection): ?>
+        <?php
+        $testHint = $testEnabled ? 'Test saved settings' : 'Save connection settings and enable external access to test.';
+        ?>
+        <span title="<?= $testHint ?>"><button type="submit" form="as-test-form" class="btn btn-outline-info" <?= $testEnabled ? '' : 'disabled' ?>><i class="fas fa-plug" aria-hidden="true"></i> Test connection</button></span>
+        <?php endif; ?>
+      </div>
       <section class="as-audit" aria-label="Settings history">
         <h3>Recent changes</h3>
         <?php if (!$history): ?><p class="as-meta">No changes recorded.</p><?php else: ?>

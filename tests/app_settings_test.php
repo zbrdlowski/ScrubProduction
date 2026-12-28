@@ -72,6 +72,58 @@ $prod['allow_integrations'] = true;
 $prod['allow_legacy_fedex'] = true;
 $production = new AppSettingsStore($pdo, $prod);
 settingsCheck($production->row('fedex') === null, 'Environment isolation');
+settingsCheck($store->values('sftp')['SFTP_PORT'] === '22', 'Default SFTP port');
+settingsCheck($store->values('smtp')['SMTP_PORT'] === '587', 'Default SMTP port');
+$store->save('sftp', [
+    'SFTP_HOST' => 'sftp.example.test',
+    'SFTP_AUTH_METHOD' => 'key',
+    'SFTP_PRIVATE_KEY_PATH' => '/etc/darkscrub/keys/sftp',
+    'SFTP_PRIVATE_KEY_PASSPHRASE' => ' sftp test passphrase ',
+    'SFTP_HOST_KEY_FINGERPRINT' => 'SHA256:' . str_repeat('A', 43),
+    'SFTP_REMOTE_DIRECTORY' => '/incoming orders',
+], [], 0, 7);
+$store->save('smtp', [
+    'SMTP_HOST' => '2001:db8::1',
+    'SMTP_PORT' => '465',
+    'SMTP_ENCRYPTION' => 'tls',
+    'SMTP_FROM_EMAIL' => 'sender@example.test',
+    'SMTP_PASSWORD' => ' smtp test password ',
+], [], 0, 7);
+settingsCheck($store->secret('sftp', 'SFTP_PRIVATE_KEY_PASSPHRASE') === ' sftp test passphrase ', 'SFTP passphrase preserves whitespace');
+settingsCheck($store->secret('smtp', 'SMTP_PASSWORD') === ' smtp test password ', 'SMTP password preserves whitespace');
+settingsCheck($store->values('sftp')['SFTP_REMOTE_DIRECTORY'] === '/incoming orders', 'SFTP remote directory saved');
+settingsCheck($store->values('smtp')['SMTP_PASSWORD'] === 'stored', 'SMTP password masked');
+settingsCheck($production->values('smtp')['SMTP_HOST'] === '', 'SMTP settings isolated by environment');
+foreach ([
+    ['sftp', 'SFTP_HOST', 'sftp://sftp.example.test'],
+    ['sftp', 'SFTP_PORT', '65536'],
+    ['sftp', 'SFTP_PRIVATE_KEY_PATH', '../private-key'],
+    ['sftp', 'SFTP_HOST_KEY_FINGERPRINT', 'invalid'],
+    ['smtp', 'SMTP_FROM_EMAIL', 'sender@example.test,other@example.test'],
+    ['smtp', 'SMTP_PASSWORD', "test\r\npassword"],
+] as [$section, $key, $value]) {
+    settingsReject(function () use ($store, $section, $key, $value) {
+        $store->save($section, [$key => $value], [], 1, 7);
+    }, 'Reject invalid ' . $key);
+}
+$store->save('smtp', ['SMTP_PASSWORD' => ''], [], 1, 7);
+settingsCheck($store->secret('smtp', 'SMTP_PASSWORD') === ' smtp test password ', 'Blank SMTP password preserves stored value');
+foreach (['sftp', 'smtp'] as $section) {
+    ob_start();
+    appRenderSettings($store, $section, 'test-csrf');
+    $html = ob_get_clean();
+    settingsCheck(strpos($html, 'Test connection') !== false && strpos($html, 'form="as-test-form" class="btn btn-outline-info" disabled') !== false, 'Transport test respects the network gate');
+    settingsCheck((strpos($html, 'name="test_recipient"') !== false) === ($section === 'smtp'), 'Only SMTP asks for a test recipient');
+    settingsReject(function () use ($store, $section) { appTestIntegration($store, $section); }, 'Transport test is blocked before network');
+    settingsCheck(strpos($html, 'test password') === false && strpos($html, 'test passphrase') === false, 'Transport secrets stay out of HTML');
+}
+$networkConfig = $config;
+$networkConfig['allow_integrations'] = true;
+$networkStore = new AppSettingsStore($pdo, $networkConfig);
+settingsCheck($networkStore->integrationEnabled('sftp') && $networkStore->integrationEnabled('smtp'), 'Saved transport hosts enable the test when network access is allowed');
+settingsReject(function () use ($networkStore) { appTestIntegration($networkStore, 'smtp', 'one@example.test,two@example.test'); }, 'SMTP only accepts one test recipient');
+$store->save('sftp', [], ['SFTP_PRIVATE_KEY_PASSPHRASE'], 1, 7);
+settingsCheck($store->secret('sftp', 'SFTP_PRIVATE_KEY_PASSPHRASE') === '', 'SFTP passphrase can be removed');
 $savedEnv = [];
 foreach (['FEDEX_CLIENT_ID' => 'env-test-id', 'FEDEX_CLIENT_SECRET' => 'env-test-secret', 'FEDEX_API_BASE_URL' => 'https://example.invalid'] as $name => $value) {
     $savedEnv[$name] = getenv($name);
@@ -118,6 +170,7 @@ settingsCheck(strpos($html, 'replacement-token') === false && strpos($html, 'bas
 settingsCheck(strpos($html, 'type="password"') !== false && strpos($html, 'value=""') !== false, 'Empty password inputs');
 $audit = json_encode($pdo->query('SELECT * FROM app_settings_audit')->fetchAll(PDO::FETCH_ASSOC));
 settingsCheck(strpos($audit, 'test-client') === false && strpos($audit, 'replacement-token') === false, 'No credentials in audit');
+settingsCheck(strpos($audit, 'test password') === false && strpos($audit, 'test passphrase') === false, 'Transport secrets stay out of audit');
 settingsCheck(strpos($audit, '<img') === false, 'Audit only stores field names');
 $contextDb = settingsTestDatabase();
 $contextStore = new AppSettingsStore($contextDb, $config);

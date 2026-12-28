@@ -20,7 +20,8 @@ if (!is_string($_POST['csrf'] ?? null) || empty($_SESSION['app_settings_csrf']) 
 }
 $section = is_string($_POST['section'] ?? null) ? $_POST['section'] : '';
 $action = is_string($_POST['action'] ?? null) ? $_POST['action'] : '';
-if (!isset(appSettingsDefinitions()[$section]) || !in_array($action, ['save', 'test'], true) || ($action === 'test' && $section === 'general')) {
+if (!isset(appSettingsDefinitions()[$section]) || !in_array($action, ['save', 'test'], true)
+    || ($action === 'test' && !appSettingsCanTestConnection($section))) {
     http_response_code(400);
     exit('Invalid settings action.');
 }
@@ -40,9 +41,10 @@ try {
         }
         $_SESSION['app_settings_last_test'] = time();
         require_once dirname(__DIR__, 2) . '/includes/app_integration_test.php';
+        $recipient = is_string($_POST['test_recipient'] ?? null) ? $_POST['test_recipient'] : '';
         // Record the attempt before sending any external request.
         $store->audit($section, 'test_started', [], $actor);
-        $message = appTestIntegration($store, $section);
+        $message = appTestIntegration($store, $section, $recipient);
         $store->audit($section, 'test_ok', [], $actor);
     }
     $_SESSION['app_settings_flash'] = ['type' => 'success', 'message' => $message];
