@@ -216,7 +216,7 @@ function appTestSmtp(AppSettingsStore $store, string $recipient): string
         'MIME-Version: 1.0',
         'Content-Type: text/plain; charset=UTF-8',
         '',
-        'This is a test email sent from Application Settings.',
+        'This is a test email sent from DarkScrub Application Settings.',
         '',
     ]);
     $offset = 0;
