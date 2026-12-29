@@ -47,6 +47,10 @@ function appSettingsDefinitions(): array
                 'help' => 'Use a trusted OpenSSH known_hosts file as an alternative to the fingerprint.',
             ],
             'SFTP_REMOTE_DIRECTORY' => ['type' => 'text', 'default' => '', 'label' => 'Remote directory', 'required' => false, 'max' => 1024],
+            'SFTP_PUBLIC_BASE_URL' => [
+                'type' => 'https_url', 'default' => '', 'label' => 'Public base URL', 'required' => false, 'max' => 1024,
+                'help' => 'Public URL for the SFTP root. The remote directory and file name are appended.',
+            ],
         ],
         'smtp' => [
             'SMTP_HOST' => ['type' => 'host', 'default' => '', 'label' => 'Host', 'required' => false, 'max' => 253],
@@ -66,6 +70,16 @@ function appSettingsCanTestConnection(string $section): bool
     return in_array($section, ['fedex', 'base', 'sftp', 'smtp'], true);
 }
 
+function appSettingsIsPublicHttpsUrl(string $value): bool
+{
+    if (!filter_var($value, FILTER_VALIDATE_URL) || strpbrk($value, '?#') !== false) {
+        return false;
+    }
+    $url = parse_url($value);
+    return strtolower($url['scheme'] ?? '') === 'https' && isset($url['host'])
+        && !isset($url['user']) && !isset($url['pass']);
+}
+
 final class AppSettingsStore
 {
     private $pdo;
@@ -83,6 +97,11 @@ final class AppSettingsStore
 
     public function environment(): string { return $this->config['environment']; }
     public function networkAllowed(): bool { return ($this->config['allow_integrations'] ?? false) === true; }
+    public function transportTestsAllowed(): bool
+    {
+        return $this->networkAllowed() || ($this->config['allow_transport_tests'] ?? false) === true;
+    }
+
     public function legacyAllowed(): bool { return $this->networkAllowed() && ($this->config['allow_legacy_fedex'] ?? false) === true; }
 
     public function row(string $section): ?array
@@ -200,14 +219,17 @@ final class AppSettingsStore
 
     public function integrationEnabled(string $section): bool
     {
-        if (!appSettingsCanTestConnection($section) || !$this->networkAllowed()) {
+        if (!appSettingsCanTestConnection($section)) {
+            return false;
+        }
+        if ($section === 'sftp' || $section === 'smtp') {
+            return $this->transportTestsAllowed() && $this->values($section)[strtoupper($section) . '_HOST'] !== '';
+        }
+        if (!$this->networkAllowed()) {
             return false;
         }
         if ($section === 'fedex' && $this->row($section) === null) {
             return $this->legacyAllowed() && $this->fedexValue('FEDEX_CLIENT_ID') !== '' && $this->fedexValue('FEDEX_CLIENT_SECRET') !== '';
-        }
-        if ($section === 'sftp' || $section === 'smtp') {
-            return $this->values($section)[strtoupper($section) . '_HOST'] !== '';
         }
         return $this->values($section)['enabled'] === '1';
     }
@@ -283,7 +305,7 @@ final class AppSettingsStore
                 $value = (string) (int) $value;
             } elseif ($field['type'] === 'timezone' && !in_array($value, DateTimeZone::listIdentifiers(), true)) {
                 throw new InvalidArgumentException('Invalid time zone.');
-            } elseif (in_array($field['type'], ['text', 'host', 'email'], true)) {
+            } elseif (in_array($field['type'], ['text', 'host', 'email', 'https_url'], true)) {
                 $maxLength = $field['max'] ?? 80;
                 if (($value === '' && ($field['required'] ?? true))
                     || mb_strlen($value) > $maxLength || preg_match('/[\x00-\x1f\x7f]/', $value)) {
@@ -296,6 +318,9 @@ final class AppSettingsStore
                 }
                 if ($value !== '' && $field['type'] === 'email' && !filter_var($value, FILTER_VALIDATE_EMAIL)) {
                     throw new InvalidArgumentException('Enter a valid sender email address.');
+                }
+                if ($value !== '' && $field['type'] === 'https_url' && !appSettingsIsPublicHttpsUrl($value)) {
+                    throw new InvalidArgumentException('Enter a valid HTTPS public base URL without a login, query or fragment.');
                 }
                 if ($value !== '' && isset($field['pattern']) && !preg_match($field['pattern'], $value)) {
                     throw new InvalidArgumentException($field['format_error']);

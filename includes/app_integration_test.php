@@ -124,6 +124,9 @@ function appRunTransportTest(string $protocol, string $url, array $options): int
             if ($error === CURLE_FTP_SSL_FAILED || $error === CURLE_SSL_CONNECT_ERROR) {
                 throw new RuntimeException('TLS setup failed. Check the saved encryption mode and port.');
             }
+            if ($protocol === 'sftp' && !empty($options[CURLOPT_UPLOAD])) {
+                throw new RuntimeException('SFTP upload failed. Check that the remote directory exists and allows writing.');
+            }
             throw new RuntimeException($protocol === 'sftp'
                 ? 'SFTP connection or directory access failed. Check the host, credentials and remote directory.'
                 : 'SMTP connection or message submission failed. Check the host, port and server access.');
@@ -134,9 +137,8 @@ function appRunTransportTest(string $protocol, string $url, array $options): int
     }
 }
 
-function appTestSftp(AppSettingsStore $store): string
+function appSftpConnection(AppSettingsStore $store, array $settings): array
 {
-    $settings = $store->values('sftp');
     $endpoint = appTransportEndpoint($settings, 'SFTP');
     $fingerprint = $settings['SFTP_HOST_KEY_FINGERPRINT'];
     $knownHosts = $settings['SFTP_KNOWN_HOSTS_PATH'];
@@ -184,8 +186,60 @@ function appTestSftp(AppSettingsStore $store): string
     $relativeDirectory = strpos($directory, '~/') === 0 ? substr($directory, 2) : $directory;
     $path = implode('/', array_map('rawurlencode', explode('/', trim($relativeDirectory, '/'))));
     $url = 'sftp://' . $endpoint . $start . ($path === '' ? '' : $path . '/');
-    appRunTransportTest('sftp', $url, $options + [CURLOPT_DIRLISTONLY => true]);
+    return ['url' => $url, 'path' => $path, 'options' => $options];
+}
+
+function appTestSftp(AppSettingsStore $store): string
+{
+    $connection = appSftpConnection($store, $store->values('sftp'));
+    appRunTransportTest('sftp', $connection['url'], $connection['options'] + [CURLOPT_DIRLISTONLY => true]);
     return 'SFTP authentication successful. The remote directory is readable.';
+}
+
+function appTransportUploadOptions(string $payload): array
+{
+    $offset = 0;
+    return [
+        CURLOPT_UPLOAD => true,
+        CURLOPT_INFILESIZE => strlen($payload),
+        CURLOPT_READFUNCTION => static function ($handle, $stream, int $length) use ($payload, &$offset): string {
+            $chunk = (string) substr($payload, $offset, $length);
+            $offset += strlen($chunk);
+            return $chunk;
+        },
+    ];
+}
+
+function appTestSftpUpload(AppSettingsStore $store): string
+{
+    if (!$store->integrationEnabled('sftp')) {
+        throw new RuntimeException('This integration is disabled for this environment.');
+    }
+    if (!function_exists('curl_init')) {
+        throw new RuntimeException('The PHP cURL extension is required.');
+    }
+
+    $settings = $store->values('sftp');
+    $directory = $settings['SFTP_REMOTE_DIRECTORY'];
+    $publicBaseUrl = $settings['SFTP_PUBLIC_BASE_URL'];
+    if ($directory === '' || !appSettingsIsPublicHttpsUrl($publicBaseUrl)) {
+        throw new InvalidArgumentException('Save the SFTP remote directory and HTTPS public base URL before testing upload.');
+    }
+    if (preg_match('~(?:^|/)\.{1,2}(?:/|$)~', $directory)) {
+        throw new InvalidArgumentException('Save a remote directory path without . or .. segments before testing upload.');
+    }
+
+    $connection = appSftpConnection($store, $settings);
+    $filename = 'darkscrub-test-' . gmdate('Ymd-His') . '-' . bin2hex(random_bytes(8)) . '.txt';
+    $contents = "DarkScrub SFTP test upload.\r\n";
+    appRunTransportTest(
+        'sftp',
+        $connection['url'] . $filename,
+        $connection['options'] + appTransportUploadOptions($contents)
+    );
+
+    $publicDirectory = $connection['path'] === '' ? '' : $connection['path'] . '/';
+    return rtrim($publicBaseUrl, '/') . '/' . $publicDirectory . $filename;
 }
 
 function appTestSmtp(AppSettingsStore $store, string $recipient): string
@@ -219,19 +273,11 @@ function appTestSmtp(AppSettingsStore $store, string $recipient): string
         'This is a test email sent from DarkScrub Application Settings.',
         '',
     ]);
-    $offset = 0;
     $options = [
         CURLOPT_USE_SSL => CURLUSESSL_ALL,
         CURLOPT_MAIL_FROM => '<' . $sender . '>',
         CURLOPT_MAIL_RCPT => ['<' . $recipient . '>'],
-        CURLOPT_UPLOAD => true,
-        CURLOPT_INFILESIZE => strlen($mail),
-        CURLOPT_READFUNCTION => static function ($handle, $stream, int $length) use ($mail, &$offset): string {
-            $chunk = (string) substr($mail, $offset, $length);
-            $offset += strlen($chunk);
-            return $chunk;
-        },
-    ];
+    ] + appTransportUploadOptions($mail);
     if ($settings['SMTP_AUTH_METHOD'] === 'password') {
         $password = $store->secret('smtp', 'SMTP_PASSWORD');
         if ($settings['SMTP_USERNAME'] === '' || $password === '') {

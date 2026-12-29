@@ -81,6 +81,7 @@ $store->save('sftp', [
     'SFTP_PRIVATE_KEY_PASSPHRASE' => ' sftp test passphrase ',
     'SFTP_HOST_KEY_FINGERPRINT' => 'SHA256:' . str_repeat('A', 43),
     'SFTP_REMOTE_DIRECTORY' => '/incoming orders',
+    'SFTP_PUBLIC_BASE_URL' => 'https://shop.example.test/user/documents/',
 ], [], 0, 7);
 $store->save('smtp', [
     'SMTP_HOST' => '2001:db8::1',
@@ -99,6 +100,9 @@ foreach ([
     ['sftp', 'SFTP_PORT', '65536'],
     ['sftp', 'SFTP_PRIVATE_KEY_PATH', '../private-key'],
     ['sftp', 'SFTP_HOST_KEY_FINGERPRINT', 'invalid'],
+    ['sftp', 'SFTP_PUBLIC_BASE_URL', 'http://shop.example.test/user/documents/'],
+    ['sftp', 'SFTP_PUBLIC_BASE_URL', 'https://user:pass@shop.example.test/user/documents/'],
+    ['sftp', 'SFTP_PUBLIC_BASE_URL', 'https://shop.example.test/user/documents/?query=1'],
     ['smtp', 'SMTP_FROM_EMAIL', 'sender@example.test,other@example.test'],
     ['smtp', 'SMTP_PASSWORD', "test\r\npassword"],
 ] as [$section, $key, $value]) {
@@ -114,6 +118,7 @@ foreach (['sftp', 'smtp'] as $section) {
     $html = ob_get_clean();
     settingsCheck(strpos($html, 'Test connection') !== false && strpos($html, 'form="as-test-form" class="btn btn-outline-info" disabled') !== false, 'Transport test respects the network gate');
     settingsCheck((strpos($html, 'name="test_recipient"') !== false) === ($section === 'smtp'), 'Only SMTP asks for a test recipient');
+    settingsCheck((strpos($html, 'Test upload') !== false) === ($section === 'sftp'), 'Only SFTP offers a test upload');
     settingsReject(function () use ($store, $section) { appTestIntegration($store, $section); }, 'Transport test is blocked before network');
     settingsCheck(strpos($html, 'test password') === false && strpos($html, 'test passphrase') === false, 'Transport secrets stay out of HTML');
 }
@@ -121,6 +126,18 @@ $networkConfig = $config;
 $networkConfig['allow_integrations'] = true;
 $networkStore = new AppSettingsStore($pdo, $networkConfig);
 settingsCheck($networkStore->integrationEnabled('sftp') && $networkStore->integrationEnabled('smtp'), 'Saved transport hosts enable the test when network access is allowed');
+$transportStore = new AppSettingsStore($pdo, $config + ['allow_transport_tests' => true]);
+settingsCheck($transportStore->integrationEnabled('sftp') && $transportStore->integrationEnabled('smtp'), 'Transport tests can be allowed independently');
+settingsCheck(!$transportStore->networkAllowed() && !$transportStore->integrationEnabled('fedex'), 'Allowing transport tests preserves the external API block');
+settingsReject(function () use ($store) { appTestSftpUpload($store); }, 'SFTP upload respects the transport network gate');
+ob_start();
+appRenderSettings($transportStore, 'sftp', 'test-csrf', [
+    'type' => 'success', 'message' => 'Test file uploaded.',
+    'upload_url' => 'https://shop.example.test/user/documents/incoming%20orders/example.txt',
+]);
+$uploadHtml = ob_get_clean();
+settingsCheck(strpos($uploadHtml, 'form="as-upload-form" class="btn btn-outline-info" disabled') === false, 'Configured SFTP upload is enabled');
+settingsCheck(strpos($uploadHtml, 'href="https://shop.example.test/user/documents/incoming%20orders/example.txt"') !== false, 'SFTP upload result is a clickable HTTPS URL');
 settingsReject(function () use ($networkStore) { appTestIntegration($networkStore, 'smtp', 'one@example.test,two@example.test'); }, 'SMTP only accepts one test recipient');
 $store->save('sftp', [], ['SFTP_PRIVATE_KEY_PASSPHRASE'], 1, 7);
 settingsCheck($store->secret('sftp', 'SFTP_PRIVATE_KEY_PASSPHRASE') === '', 'SFTP passphrase can be removed');

@@ -4,6 +4,7 @@
 return [
     'environment' => 'development',
     'allow_integrations' => false,
+    'allow_transport_tests' => false,
     'allow_legacy_fedex' => false,
     'encryption_key' => 'REPLACE_WITH_A_FRESH_BASE64_32_BYTE_KEY',
     'database' => [
