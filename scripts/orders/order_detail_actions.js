@@ -3512,3 +3512,336 @@ function showGraphicsTransferPrompt(button) {
   if ($quickModal.length) $quickModal.one('hidden.bs.modal', openPrompt).modal('hide');
   else openPrompt();
 }
+
+(function () {
+  let draft = null;
+  const endpoint = "scripts/orders/customer_email.php";
+
+  function emailModal() {
+    let $modal = $("#orderCustomerEmailModal");
+    if ($modal.length) return $modal;
+    $modal = $(`
+      <div class="modal fade" id="orderCustomerEmailModal" tabindex="-1" role="dialog" aria-labelledby="orderCustomerEmailTitle">
+        <div class="modal-dialog modal-lg" role="document">
+          <form class="modal-content bg-dark text-light">
+            <div class="modal-header border-secondary">
+              <h5 class="modal-title" id="orderCustomerEmailTitle"><i class="fas fa-envelope mr-2" aria-hidden="true"></i>Compose email</h5>
+              <button type="button" class="close text-light" data-dismiss="modal" data-bs-dismiss="modal" aria-label="Close">&times;</button>
+            </div>
+            <div class="modal-body">
+              <div id="orderCustomerEmailSendNotice" class="alert alert-warning py-2" role="status" hidden></div>
+              <div id="orderCustomerEmailFeedback" role="status" hidden></div>
+              <div class="form-group">
+                <label for="orderCustomerEmailRecipient">To</label>
+                <input id="orderCustomerEmailRecipient" class="form-control" type="email" readonly>
+              </div>
+              <div class="form-group">
+                <label for="orderCustomerEmailSubject">Subject</label>
+                <input id="orderCustomerEmailSubject" class="form-control" type="text" readonly>
+              </div>
+              <div class="form-group">
+                <label for="orderCustomerEmailTemplate">Template</label>
+                <select id="orderCustomerEmailTemplate" class="form-control"></select>
+                <div id="orderCustomerEmailTemplateActions" class="mt-2" hidden>
+                  <button type="button" id="orderCustomerEmailEditTemplate" class="btn btn-sm btn-outline-info" aria-controls="orderCustomerEmailTemplateEditor">Edit template</button>
+                  <button type="button" id="orderCustomerEmailDeleteTemplate" class="btn btn-sm btn-outline-danger ml-1">Delete template</button>
+                </div>
+              </div>
+              <div id="orderCustomerEmailMessage" class="form-group mb-0">
+                <label for="orderCustomerEmailBody">Message</label>
+                <textarea id="orderCustomerEmailBody" class="form-control" rows="10" maxlength="20000" required></textarea>
+              </div>
+              <section id="orderCustomerEmailTemplateEditor" class="border border-secondary rounded p-3" aria-labelledby="orderCustomerEmailTemplateTitle" hidden>
+                <h6 id="orderCustomerEmailTemplateTitle"></h6>
+                <div class="form-row">
+                  <div class="form-group col-sm-8">
+                    <label for="orderCustomerEmailTemplateName">Template name</label>
+                    <input id="orderCustomerEmailTemplateName" type="text" class="form-control" maxlength="100">
+                  </div>
+                  <div class="form-group col-sm-4">
+                    <label for="orderCustomerEmailVisibility">Visibility</label>
+                    <select id="orderCustomerEmailVisibility" class="form-control">
+                      <option value="private">Private</option>
+                      <option value="public">Public</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label for="orderCustomerEmailTemplateBody">Template text</label>
+                  <textarea id="orderCustomerEmailTemplateBody" class="form-control" rows="8" maxlength="20000"></textarea>
+                  <div class="mt-2">
+                    <span class="small text-muted mr-1">Insert field</span>
+                    <button type="button" class="btn btn-xs btn-outline-info js-customer-email-insert-field" data-token="{{customer_name}}" aria-label="Insert customer name">Customer name</button>
+                    <button type="button" class="btn btn-xs btn-outline-info js-customer-email-insert-field" data-token="{{order_number}}" aria-label="Insert order number">Order number</button>
+                  </div>
+                </div>
+                <button type="button" id="orderCustomerEmailSaveTemplate" class="btn btn-sm btn-info">Save template</button>
+                <button type="button" id="orderCustomerEmailCancelTemplate" class="btn btn-sm btn-secondary ml-1">Cancel template</button>
+              </section>
+            </div>
+            <div class="modal-footer border-secondary">
+              <button type="button" id="orderCustomerEmailShowTemplateEditor" class="btn btn-outline-info mr-auto" aria-expanded="false" aria-controls="orderCustomerEmailTemplateEditor">Save as template</button>
+              <button type="button" class="btn btn-secondary" data-dismiss="modal" data-bs-dismiss="modal">Cancel</button>
+              <button type="submit" id="orderCustomerEmailSend" class="btn btn-primary"><i class="fas fa-paper-plane mr-1" aria-hidden="true"></i> Send email</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    `).appendTo(document.body);
+    $modal.on("hide.bs.modal", function (event) {
+      if (draft && draft.busy) event.preventDefault();
+    });
+    $modal.on("hidden.bs.modal", function () {
+      if (draft && draft.trigger.isConnected) draft.trigger.focus();
+      draft = null;
+    });
+    return $modal;
+  }
+
+  function feedback(type, message) {
+    $("#orderCustomerEmailFeedback")
+      .attr("class", "alert alert-" + type + " py-2")
+      .text(message)
+      .prop("hidden", !message);
+  }
+
+  function updateControls() {
+    const disabled = !draft || !draft.requestId || draft.busy;
+    const editorOpen = !!(draft && draft.templateEditor);
+    const template = selectedTemplate();
+    $("#orderCustomerEmailTemplate,#orderCustomerEmailBody,#orderCustomerEmailShowTemplateEditor").prop("disabled", disabled || editorOpen);
+    $("#orderCustomerEmailTemplateActions").prop("hidden", editorOpen || !template || !template.can_manage);
+    $("#orderCustomerEmailEditTemplate,#orderCustomerEmailDeleteTemplate").prop("disabled", disabled);
+    $("#orderCustomerEmailMessage").prop("hidden", editorOpen);
+    $("#orderCustomerEmailTemplateEditor").prop("hidden", !editorOpen);
+    $("#orderCustomerEmailShowTemplateEditor").attr("aria-expanded", String(editorOpen));
+    $("#orderCustomerEmailTemplateName,#orderCustomerEmailVisibility,#orderCustomerEmailTemplateBody," +
+      "#orderCustomerEmailSaveTemplate,#orderCustomerEmailCancelTemplate,.js-customer-email-insert-field").prop("disabled", disabled || !editorOpen);
+    $("#orderCustomerEmailSend").prop("disabled", disabled || editorOpen || !draft.canSend);
+  }
+
+  function selectedTemplate() {
+    const templateId = $("#orderCustomerEmailTemplate").val();
+    return draft && draft.templates.find((entry) => String(entry.id) === templateId);
+  }
+
+  function renderTemplateBody(body) {
+    return body.replace(/\{\{(customer_name|order_number)\}\}/g, (token, field) => draft.templateFields[field] || token);
+  }
+
+  function renderTemplates(selectedId = "") {
+    const $select = $("#orderCustomerEmailTemplate").empty().append(new Option("Select a template", ""));
+    const groups = {
+      public: $("<optgroup>", { label: "Public templates" }),
+      private: $("<optgroup>", { label: "My private templates" }),
+    };
+    draft.templates.forEach(function (template) {
+      groups[template.visibility].append(new Option(template.name, String(template.id)));
+    });
+    Object.values(groups).forEach(function ($group) {
+      if ($group.children().length) $select.append($group);
+    });
+    $select.val(String(selectedId));
+  }
+
+  function openTemplateEditor(template = {}) {
+    const selected = selectedTemplate();
+    const message = $("#orderCustomerEmailBody").val();
+    const source = selected && message === renderTemplateBody(selected.body) ? selected.body : message;
+    draft.templateEditor = template;
+    $("#orderCustomerEmailTemplateTitle").text(template.id ? "Edit template" : "Save as template");
+    $("#orderCustomerEmailTemplateName").val(template.name || "");
+    $("#orderCustomerEmailVisibility").val(template.visibility || "private");
+    $("#orderCustomerEmailTemplateBody").val(template.body ?? source);
+    $("#orderCustomerEmailSaveTemplate").text(template.id ? "Save changes" : "Save template");
+    updateControls();
+    $("#orderCustomerEmailTemplateName").trigger("focus");
+  }
+
+  function closeTemplateEditor() {
+    const focusTarget = draft.templateEditor.id ? "#orderCustomerEmailEditTemplate" : "#orderCustomerEmailShowTemplateEditor";
+    draft.templateEditor = null;
+    updateControls();
+    $(focusTarget).trigger("focus");
+  }
+
+  function submitDraftAction(action, values) {
+    return $.ajax({
+      url: endpoint,
+      method: "POST",
+      dataType: "json",
+      data: $.extend({
+        action: action,
+        order_id: draft.orderId,
+        csrf_token: draft.csrf,
+        request_id: draft.requestId,
+      }, values),
+    });
+  }
+
+  $(document).off("click.customerEmail", ".js-order-customer-email").on("click.customerEmail", ".js-order-customer-email", function (event) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (draft && draft.busy) return;
+    const $modal = emailModal();
+    const current = {
+      trigger: this,
+      orderId: this.dataset.orderId,
+      csrf: this.dataset.csrfToken,
+      requestId: "",
+      templates: [],
+      templateFields: {},
+      templateEditor: null,
+      canSend: false,
+      busy: false,
+    };
+    draft = current;
+    $modal.find("form")[0].reset();
+    const $sendNotice = $("#orderCustomerEmailSendNotice").text("").prop("hidden", true);
+    renderTemplates();
+    feedback("info", "Loading email settings…");
+    updateControls();
+    $modal.modal("show", this);
+    submitDraftAction("compose").done(function (response) {
+      if (draft !== current) return;
+      current.requestId = response.request_id;
+      current.templates = response.templates;
+      current.templateFields = response.template_fields || {};
+      current.canSend = response.can_send;
+      $("#orderCustomerEmailRecipient").val(response.recipient);
+      $("#orderCustomerEmailSubject").val(response.subject);
+      renderTemplates();
+      $sendNotice.text(response.send_unavailable_reason || "Sending customer email is unavailable in this environment.")
+        .prop("hidden", current.canSend);
+      feedback("info", "");
+      updateControls();
+    }).fail(function (xhr) {
+      if (draft !== current) return;
+      feedback("danger", orderActionMessage(parseOrderActionError(xhr), "Could not open the email editor."));
+    });
+  });
+
+  $(document).off("change.customerEmail", "#orderCustomerEmailTemplate").on("change.customerEmail", "#orderCustomerEmailTemplate", function () {
+    const template = selectedTemplate();
+    if (template) {
+      $("#orderCustomerEmailBody").val(renderTemplateBody(template.body));
+      const missingName = !draft.templateFields.customer_name && template.body.includes("{{customer_name}}");
+      feedback("warning", missingName ? "This order has no customer name. Replace {{customer_name}} before sending." : "");
+    }
+    updateControls();
+  });
+
+  $(document).off("click.customerEmail", "#orderCustomerEmailShowTemplateEditor").on("click.customerEmail", "#orderCustomerEmailShowTemplateEditor", function () {
+    if (draft && !draft.busy && draft.requestId) openTemplateEditor();
+  });
+
+  $(document).off("click.customerEmail", "#orderCustomerEmailEditTemplate").on("click.customerEmail", "#orderCustomerEmailEditTemplate", function () {
+    const template = selectedTemplate();
+    if (template && template.can_manage && !draft.busy) openTemplateEditor(template);
+  });
+
+  $(document).off("click.customerEmail", "#orderCustomerEmailCancelTemplate").on("click.customerEmail", "#orderCustomerEmailCancelTemplate", function () {
+    if (draft && draft.templateEditor && !draft.busy) closeTemplateEditor();
+  });
+
+  $(document).off("click.customerEmail", ".js-customer-email-insert-field").on("click.customerEmail", ".js-customer-email-insert-field", function () {
+    if (!draft || !draft.templateEditor || draft.busy) return;
+    const field = document.getElementById("orderCustomerEmailTemplateBody");
+    field.setRangeText(this.dataset.token, field.selectionStart, field.selectionEnd, "end");
+    field.focus();
+  });
+
+  $(document).off("keydown.customerEmail", "#orderCustomerEmailTemplateName").on("keydown.customerEmail", "#orderCustomerEmailTemplateName", function (event) {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      $("#orderCustomerEmailSaveTemplate").trigger("click");
+    }
+  });
+
+  $(document).off("click.customerEmail", "#orderCustomerEmailSaveTemplate").on("click.customerEmail", "#orderCustomerEmailSaveTemplate", function () {
+    if (!draft || draft.busy || !draft.templateEditor) return;
+    const current = draft;
+    const original = current.templateEditor;
+    const name = $("#orderCustomerEmailTemplateName").val().trim();
+    const body = $("#orderCustomerEmailTemplateBody").val();
+    if (!name || !body.trim()) {
+      feedback("warning", "Enter a template name and a message.");
+      return;
+    }
+    current.busy = true;
+    feedback("info", "Saving template…");
+    updateControls();
+    submitDraftAction(original.id ? "update_template" : "save_template", {
+      template_id: original.id || "",
+      name: name,
+      visibility: $("#orderCustomerEmailVisibility").val(),
+      body: body,
+    })
+      .done(function (response) {
+        const saved = response.template;
+        if (original.id) {
+          current.templates = current.templates.map((entry) => entry.id === original.id ? saved : entry);
+          const $message = $("#orderCustomerEmailBody");
+          if ($message.val() === renderTemplateBody(original.body)) $message.val(renderTemplateBody(saved.body));
+        } else {
+          current.templates.push(saved);
+        }
+        renderTemplates(original.id || $("#orderCustomerEmailTemplate").val());
+        current.busy = false;
+        closeTemplateEditor();
+        feedback("success", "Template saved.");
+      }).fail(function (xhr) {
+        feedback("danger", orderActionMessage(parseOrderActionError(xhr), "Could not save the template."));
+      }).always(function () {
+        current.busy = false;
+        updateControls();
+      });
+  });
+
+  $(document).off("click.customerEmail", "#orderCustomerEmailDeleteTemplate").on("click.customerEmail", "#orderCustomerEmailDeleteTemplate", function () {
+    const template = selectedTemplate();
+    if (!template || !template.can_manage || draft.busy || !window.confirm('Delete template "' + template.name + '"?')) return;
+    const current = draft;
+    current.busy = true;
+    feedback("info", "Deleting template…");
+    updateControls();
+    submitDraftAction("delete_template", { template_id: template.id }).done(function (response) {
+      current.templates = current.templates.filter((entry) => entry.id !== template.id);
+      renderTemplates();
+      current.busy = false;
+      updateControls();
+      $("#orderCustomerEmailTemplate").trigger("focus");
+      feedback("success", response.message);
+    }).fail(function (xhr) {
+      current.busy = false;
+      feedback("danger", orderActionMessage(parseOrderActionError(xhr), "Could not delete the template."));
+      updateControls();
+    });
+  });
+
+  $(document).off("submit.customerEmail", "#orderCustomerEmailModal form").on("submit.customerEmail", "#orderCustomerEmailModal form", function (event) {
+    event.preventDefault();
+    if (!draft || draft.busy || draft.templateEditor || !draft.requestId || !draft.canSend) return;
+    const current = draft;
+    const body = $("#orderCustomerEmailBody").val();
+    if (!body.trim()) {
+      feedback("warning", "Enter a message before sending.");
+      return;
+    }
+    current.busy = true;
+    feedback("info", "Sending email…");
+    updateControls();
+    submitDraftAction("send", { body: body }).done(function (response) {
+      current.busy = false;
+      current.canSend = false;
+      $("#orderCustomerEmailModal").modal("hide");
+      showOrderActionToast("success", response.message, "Customer email");
+    }).fail(function (xhr) {
+      current.busy = false;
+      const response = parseOrderActionError(xhr);
+      if (response && response.reopen) current.canSend = false;
+      feedback("danger", orderActionMessage(response, "Could not confirm submission. Retry to check the status of this message."));
+      updateControls();
+    });
+  });
+})();

@@ -81,14 +81,14 @@ function appTransportEndpoint(array $settings, string $prefix): string
     return $host . ':' . (int) $port;
 }
 
-function appRunTransportTest(string $protocol, string $url, array $options): int
+function appRunTransportRequest(string $protocol, string $url, array $options): int
 {
     if (!in_array($protocol, curl_version()['protocols'], true)) {
         throw new RuntimeException('The PHP cURL extension must support ' . strtoupper($protocol) . '.');
     }
     $curl = curl_init($url);
     if ($curl === false) {
-        throw new RuntimeException('Could not initialize the connection test.');
+        throw new RuntimeException('Could not initialize the connection.');
     }
     try {
         $protocolMask = ['sftp' => CURLPROTO_SFTP, 'smtp' => CURLPROTO_SMTP, 'smtps' => CURLPROTO_SMTPS];
@@ -119,7 +119,7 @@ function appRunTransportTest(string $protocol, string $url, array $options): int
                 throw new RuntimeException('Authentication failed. Check the saved credentials and authentication method.');
             }
             if ($protocol !== 'sftp' && $status >= 400 && $status <= 599) {
-                throw new RuntimeException('The SMTP server rejected the test (SMTP ' . $status . ').');
+                throw new RuntimeException('The SMTP server rejected the message (SMTP ' . $status . ').');
             }
             if ($error === CURLE_FTP_SSL_FAILED || $error === CURLE_SSL_CONNECT_ERROR) {
                 throw new RuntimeException('TLS setup failed. Check the saved encryption mode and port.');
@@ -192,7 +192,7 @@ function appSftpConnection(AppSettingsStore $store, array $settings): array
 function appTestSftp(AppSettingsStore $store): string
 {
     $connection = appSftpConnection($store, $store->values('sftp'));
-    appRunTransportTest('sftp', $connection['url'], $connection['options'] + [CURLOPT_DIRLISTONLY => true]);
+    appRunTransportRequest('sftp', $connection['url'], $connection['options'] + [CURLOPT_DIRLISTONLY => true]);
     return 'SFTP authentication successful. The remote directory is readable.';
 }
 
@@ -232,7 +232,7 @@ function appTestSftpUpload(AppSettingsStore $store): string
     $connection = appSftpConnection($store, $settings);
     $filename = 'darkscrub-test-' . gmdate('Ymd-His') . '-' . bin2hex(random_bytes(8)) . '.txt';
     $contents = "DarkScrub SFTP test upload.\r\n";
-    appRunTransportTest(
+    appRunTransportRequest(
         'sftp',
         $connection['url'] . $filename,
         $connection['options'] + appTransportUploadOptions($contents)
@@ -242,16 +242,22 @@ function appTestSftpUpload(AppSettingsStore $store): string
     return rtrim($publicBaseUrl, '/') . '/' . $publicDirectory . $filename;
 }
 
-function appTestSmtp(AppSettingsStore $store, string $recipient): string
+function appPrepareSmtpMessage(AppSettingsStore $store, string $recipient, string $subject, string $body): array
 {
+    if (!function_exists('curl_init')) {
+        throw new RuntimeException('The PHP cURL extension is required.');
+    }
     if (!filter_var($recipient, FILTER_VALIDATE_EMAIL) || strlen($recipient) > 254 || preg_match('/[\x00-\x1f\x7f]/', $recipient)) {
-        throw new InvalidArgumentException('Enter one valid test email recipient.');
+        throw new InvalidArgumentException('Enter one valid email recipient.');
+    }
+    if ($subject === '' || !mb_check_encoding($subject, 'UTF-8') || preg_match('/[\x00-\x1f\x7f]/', $subject)) {
+        throw new InvalidArgumentException('The email subject is invalid.');
     }
     $settings = $store->values('smtp');
     $endpoint = appTransportEndpoint($settings, 'SMTP');
     $sender = $settings['SMTP_FROM_EMAIL'];
     if (!filter_var($sender, FILTER_VALIDATE_EMAIL) || preg_match('/[\x00-\x1f\x7f]/', $sender)) {
-        throw new RuntimeException('Save a valid SMTP sender email before testing.');
+        throw new RuntimeException('Save a valid SMTP sender email before sending messages.');
     }
     $senderName = $settings['SMTP_FROM_NAME'];
     $from = '<' . $sender . '>';
@@ -261,16 +267,20 @@ function appTestSmtp(AppSettingsStore $store, string $recipient): string
             : '"' . addcslashes($senderName, "\"\\") . '"';
         $from = $name . ' ' . $from;
     }
+    $encodedSubject = preg_match('/[^\x20-\x7e]/', $subject)
+        ? mb_encode_mimeheader($subject, 'UTF-8', 'B', "\r\n", 9) : $subject;
+    $normalizedBody = str_replace("\n", "\r\n", str_replace(["\r\n", "\r"], "\n", $body));
     $mail = implode("\r\n", [
         'Date: ' . gmdate('D, d M Y H:i:s') . ' +0000',
         'From: ' . $from,
         'To: <' . $recipient . '>',
         'Message-ID: <' . bin2hex(random_bytes(16)) . '@' . substr(strrchr($sender, '@'), 1) . '>',
-        'Subject: Scrub Production SMTP test',
+        'Subject: ' . $encodedSubject,
         'MIME-Version: 1.0',
         'Content-Type: text/plain; charset=UTF-8',
+        'Content-Transfer-Encoding: quoted-printable',
         '',
-        'This is a test email sent from DarkScrub Application Settings.',
+        quoted_printable_encode($normalizedBody),
         '',
     ]);
     $options = [
@@ -281,15 +291,35 @@ function appTestSmtp(AppSettingsStore $store, string $recipient): string
     if ($settings['SMTP_AUTH_METHOD'] === 'password') {
         $password = $store->secret('smtp', 'SMTP_PASSWORD');
         if ($settings['SMTP_USERNAME'] === '' || $password === '') {
-            throw new RuntimeException('Save the SMTP username and password before testing.');
+            throw new RuntimeException('Save the SMTP username and password before sending messages.');
         }
         $options[CURLOPT_USERNAME] = $settings['SMTP_USERNAME'];
         $options[CURLOPT_PASSWORD] = $password;
     }
     $protocol = $settings['SMTP_ENCRYPTION'] === 'tls' ? 'smtps' : 'smtp';
-    $code = appRunTransportTest($protocol, $protocol . '://' . $endpoint, $options);
-    if ($code < 200 || $code >= 300) {
-        throw new RuntimeException('The SMTP server did not accept the test message.');
+    if (!in_array($protocol, curl_version()['protocols'], true)) {
+        throw new RuntimeException('The PHP cURL extension must support ' . strtoupper($protocol) . '.');
     }
+    return [$protocol, $protocol . '://' . $endpoint, $options];
+}
+
+function appDeliverSmtpMessage(array $request): void
+{
+    [$protocol, $url, $options] = $request;
+    $code = appRunTransportRequest($protocol, $url, $options);
+    if ($code < 200 || $code >= 300) {
+        throw new RuntimeException('The SMTP server did not accept the message.');
+    }
+}
+
+function appTestSmtp(AppSettingsStore $store, string $recipient): string
+{
+    $request = appPrepareSmtpMessage(
+        $store,
+        $recipient,
+        'Scrub Production SMTP test',
+        'This is a test email sent from DarkScrub Application Settings.'
+    );
+    appDeliverSmtpMessage($request);
     return 'The SMTP server accepted the test email.';
 }

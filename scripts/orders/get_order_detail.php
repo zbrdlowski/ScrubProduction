@@ -1627,6 +1627,7 @@ require_once $base . '/includes/orders_workflow_helpers.php';
 require_once $base . '/includes/orders_customs_helpers.php';
 require_once $base . '/includes/orders_pending_contact_helpers.php';
 require_once $base . '/includes/orders_address_helpers.php';
+require_once $base . '/includes/orders_customer_email.php';
 require_once $base . '/includes/orders_category_display_helpers.php';
 require_once $base . '/includes/orders_multishipping_helpers.php';
 require_once $base . '/includes/orders_quick_item_status.php';
@@ -2237,6 +2238,7 @@ $orderHasPlasticsCategory = in_array('PLASTICS', array_map('strtoupper', $cats),
 $stmt = $conn->prepare("SELECT type, name, company, company_id, street, city, zip, country, state, email, phone
 FROM order_addresses
 WHERE order_id=?
+ORDER BY id
 ");
 $stmt->bind_param('i', $orderId);
 $stmt->execute();
@@ -2296,9 +2298,10 @@ $deliveryContactPhone = trim((string) ($addr['SHIPPING']['phone'] ?? ''));
 if ($deliveryContactPhone === '') {
   $deliveryContactPhone = trim($displayCustomerPhone);
 }
-$deliveryEmail = trim((string) ($addr['SHIPPING']['email'] ?? ''));
-if ($deliveryEmail === '' && !($isCustomOrder && is_array($addr['SHIPPING']))) {
-  $deliveryEmail = trim((string) ($order['customer_email'] ?? ($addr['BILLING']['email'] ?? '')));
+$deliveryEmail = ordersCustomerDeliveryEmail($order, $addr);
+$canComposeCustomerEmail = $ordersCanWork && $currentUserId > 0 && filter_var($deliveryEmail, FILTER_VALIDATE_EMAIL);
+if ($canComposeCustomerEmail) {
+  $_SESSION['orders_customer_email_csrf'] ??= bin2hex(random_bytes(32));
 }
 
 // --- items (no fetch_all to avoid mysqlnd dependency issues) ---
@@ -5869,6 +5872,13 @@ ob_start();
                   <i class="fas fa-envelope mr-1"></i><?php echo h($deliveryEmail); ?>
                   <button class="btn btn-xs btn-copy-inline ml-1" data-copy="<?php echo h($deliveryEmail); ?>"
                     title="Copy customer email">📋</button>
+                  <?php if ($canComposeCustomerEmail): ?>
+                    <button type="button" class="btn btn-xs btn-outline-info ml-1 js-order-customer-email"
+                      data-order-id="<?= $orderId ?>" data-csrf-token="<?= h($_SESSION['orders_customer_email_csrf']) ?>"
+                      title="Compose customer email" aria-label="Compose customer email">
+                      <i class="fas fa-envelope" aria-hidden="true"></i> Email
+                    </button>
+                  <?php endif; ?>
                 </div>
               <?php endif; ?>
               <?php if ($deliveryContactPhone !== ''): ?>
