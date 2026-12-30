@@ -5,10 +5,12 @@ require_once __DIR__.'/../scripts/product_builder/i18n.php';
 function langAssert(bool $ok,string $why):void{if(!$ok)throw new RuntimeException($why);}
 $_GET=[];$_COOKIE=[];$_SESSION=['permission'=>900,'user_id'=>999010];
 langAssert(pb_resolve_language()==='sk','Slovak is the default.');
+langAssert(pb_resolve_language('ENG')==='en','English profile preference.');
 $_GET=['pb_lang'=>'en'];langAssert(pb_resolve_language()==='en','Explicit English choice.');
-$_COOKIE[pb_language_cookie()]='en';$_GET=['pb_lang'=>['sk']];langAssert(pb_resolve_language()==='en','Malformed language ignored.');
-$_GET=[];$_SESSION['user_id']=999011;langAssert(pb_resolve_language()==='sk','Cookie is scoped to the user.');
-$_SESSION['product_builder_languages'][999011]='en';langAssert(pb_resolve_language()==='en','Session fallback.');
+$_COOKIE['product_builder_lang_999010']='en';$_SESSION['product_builder_languages'][999010]='en';
+$_GET=['pb_lang'=>['en']];langAssert(pb_resolve_language('SVK')==='sk','Invalid query and old stored preferences do not override the profile.');
+$_GET=['pb_lang'=>'sk'];langAssert(pb_resolve_language('ENG')==='sk','Explicit Slovak overrides the profile for this page.');
+$_GET=[];langAssert(pb_resolve_language('ENG')==='en','A normal link uses the profile again.');
 $GLOBALS['pbLanguage']='sk';
 foreach([
  'This SKU is already used by another product. Choose a unique SKU.'=>'Toto SKU už používa iný produkt. Zvoľte jedinečné SKU.',
@@ -39,4 +41,4 @@ foreach(['builder','listings','controls','transfers'] as $mode)foreach(['sk','en
  if($mode==='controls')langAssert(str_contains($html,$lang==='sk'?'Dizajny grafiky':'Graphics designs'),'Tile text localized.');
  file_put_contents(__DIR__.'/../.cache/product-builder/i18n-'.$mode.'-'.$lang.'.html',$html);
 }
-echo "Product languages: default, per-user persistence, validation messages, interpolation and all three page renderings OK (no data writes).\n";
+echo "Product languages: profile defaults, explicit overrides, validation messages, interpolation and all four page renderings OK (no data writes).\n";

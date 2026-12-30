@@ -5,10 +5,14 @@ session_start();
 
 require_once dirname(__DIR__, 2) . '/includes/conn.php';
 require_once dirname(__DIR__, 2) . '/includes/auth.php';
+require_once __DIR__ . '/i18n.php';
 require_once dirname(__DIR__) . '/orders/activity_helper.php';
 require_once dirname(__DIR__) . '/orders/category_sync_helper.php';
 require_once dirname(__DIR__, 2) . '/includes/orders_workflow_helpers.php';
 require_once __DIR__ . '/helpers.php';
+
+$appUserLanguage = currentEmployeeLanguage($conn);
+$customOrdersLocale = employeePageLocale($appUserLanguage, co_locale_override($_GET['help_lang'] ?? $_POST['help_lang'] ?? null));
 
 customOrdersEnsureSchema($conn);
 
@@ -38,4 +42,4 @@ $customOrdersPermissionMap = [
   'delete_item.php' => 'custom_orders.items.delete',
   'delete_photo.php' => 'custom_orders.work',
 ];
-auth_require($customOrdersPermissionMap[$customOrdersEntryScript] ?? 'custom_orders.manage', 'No permission for this Custom Orders action.');
+auth_require($customOrdersPermissionMap[$customOrdersEntryScript] ?? 'custom_orders.manage', co_t('No permission for this Custom Orders action.'));

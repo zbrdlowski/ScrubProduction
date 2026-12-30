@@ -7,16 +7,15 @@ function kbLangCheck(bool $ok, string $why): void {
 }
 $_GET = []; $_COOKIE = []; $_SESSION = ['user_id' => 701];
 kbLangCheck(kb_resolve_language() === 'sk', 'Slovak default');
+kbLangCheck(kb_resolve_language('ENG') === 'en', 'English profile preference');
 $_GET['kb_lang'] = 'en';
 kbLangCheck(kb_resolve_language() === 'en', 'Explicit English');
-$_COOKIE[kb_language_cookie()] = 'en'; $_GET['kb_lang'] = ['sk'];
-kbLangCheck(kb_resolve_language() === 'en', 'Invalid query ignored');
-$_GET = []; $_SESSION['user_id'] = 702;
-kbLangCheck(kb_resolve_language() === 'sk', 'Cookie scoped to employee');
-$_SESSION['kanban_languages'][702] = 'en';
-kbLangCheck(kb_resolve_language() === 'en', 'Session fallback');
+$_COOKIE['kanban_lang_701'] = 'en'; $_SESSION['kanban_languages'][701] = 'en'; $_GET['kb_lang'] = ['en'];
+kbLangCheck(kb_resolve_language('SVK') === 'sk', 'Invalid query and old stored preferences do not override the profile');
 $_GET['kb_lang'] = 'sk';
-kbLangCheck(kb_resolve_language() === 'sk', 'Explicit preference wins');
+kbLangCheck(kb_resolve_language('ENG') === 'sk', 'Explicit preference wins for this page');
+$_GET = [];
+kbLangCheck(kb_resolve_language('ENG') === 'en', 'A normal link uses the profile again');
 foreach (['sk', 'en'] as $lang) {
     $GLOBALS['kbLanguage'] = $lang;
     kbLangCheck(kb_t('My kanban') === ($lang === 'sk' ? 'Môj kanban' : 'My kanban'), 'Translated page title');

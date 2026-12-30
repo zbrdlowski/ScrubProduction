@@ -11,8 +11,7 @@ const pageMode=cfg.pageMode||'builder';
 const bundleComponentTypes=value=>cfg.bundleComponents?.[value]||Array.from(new Set(Array.from(value,type=>type==='T'?'G':type)));
 const normalizeComponent=row=>row.component_type==='T'?{...row,component_type:'G'}:row;
 const t=(key,values={})=>{const text=cfg.language==='sk'?(cfg.translations?.[key]??key):key;return text.replace(/\{(\w+)\}/g,(match,name)=>Object.hasOwn(values,name)?String(values[name]):match);};
-// Persist this user's preference for all three pages, without affecting other modules.
-if(cfg.languageCookie)document.cookie=cfg.languageCookie+'='+cfg.language+'; Max-Age=31536000; Path=/; SameSite=Lax'+(location.protocol==='https:'?'; Secure':'');
+const languageQuery=new URLSearchParams(location.search).get('pb_lang')===cfg.language?'&amp;pb_lang='+encodeURIComponent(cfg.language):'';
 document.querySelectorAll('[data-pb-language]').forEach(link=>link.addEventListener('click',event=>{
   if(link.dataset.pbLanguage===cfg.language){event.preventDefault();return;}
   const changedLibrary=Array.from(document.querySelectorAll('.pb-modal form')).some(node=>node.dataset.unsaved==='1');
@@ -279,7 +278,7 @@ $('#pb-img-modal').on('hide.bs.modal',event=>{
 window.addEventListener('beforeunload',event=>{if(imagePending.size||el('pb-img-form')?.dataset.unsaved==='1'){event.preventDefault();event.returnValue='';}});
 function productAction(row) {
   if(row.deleted_at&&cfg.canEdit)return '<button type="button" class="btn btn-sm btn-outline-success" data-product-restore="'+esc(row.id)+'">'+esc(t('Restore'))+'</button>';
-  if(pageMode==='listings'&&cfg.canEdit)return '<a class="btn btn-sm btn-outline-info" data-product-edit-link="'+esc(row.id)+'" href="index.php?page=product_builder&amp;edit='+encodeURIComponent(row.id)+("\">"+esc(t("Edit"))+"</a>");
+  if(pageMode==='listings'&&cfg.canEdit)return '<a class="btn btn-sm btn-outline-info" data-product-edit-link="'+esc(row.id)+'" href="index.php?page=product_builder&amp;edit='+encodeURIComponent(row.id)+languageQuery+'">'+esc(t('Edit'))+'</a>';
   return '<button type="button" class="btn btn-sm btn-outline-info" data-product="'+esc(row.id)+'">'+(form?t("Edit"):t("Detail"))+'</button>';
 }
 const listingChannels={web:'Web',ebay:'eBay',amazon:'Amazon'};

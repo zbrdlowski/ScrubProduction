@@ -109,7 +109,8 @@ function renderProductSpecField(
   array  $fallbackOptions,
   string $cssClass,
   string $dataAttr,
-  string $emptyLabel = 'Select...'
+  string $emptyLabel = 'Select...',
+  ?callable $translateLabel = null
 ): string {
   $spec      = productSpecOptions($conn, $specKey, $fallbackOptions);
   $items     = $spec['items'];
@@ -131,6 +132,7 @@ function renderProductSpecField(
   foreach ($items as $option) {
     $val   = (string) $option['value'];
     $label = (string) $option['label'];
+    if ($translateLabel !== null) $label = $translateLabel($label);
     if ($val === $currentValue) $hasCurrent = true;
     $html .= '<option value="' . htmlspecialchars($val, ENT_QUOTES, 'UTF-8') . '"' . ($val === $currentValue ? ' selected' : '') . '>'
            . htmlspecialchars($label, ENT_QUOTES, 'UTF-8') . '</option>';

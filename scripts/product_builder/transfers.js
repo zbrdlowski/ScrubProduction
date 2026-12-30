@@ -4,7 +4,7 @@ const cfg=window.productBuilderConfig;if(cfg?.pageMode!=='transfers')return;
 const el=id=>document.getElementById(id),body=el('pb-products'),panel=el('pb-saved-products');
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const t=(key,values={})=>(cfg.language==='sk'?(cfg.translations?.[key]??key):key).replace(/\{(\w+)\}/g,(m,k)=>Object.hasOwn(values,k)?String(values[k]):m);
-if(cfg.languageCookie)document.cookie=cfg.languageCookie+'='+cfg.language+'; Max-Age=31536000; Path=/; SameSite=Lax'+(location.protocol==='https:'?'; Secure':'');
+const languageQuery=new URLSearchParams(location.search).get('pb_lang')===cfg.language?'&amp;pb_lang='+encodeURIComponent(cfg.language):'';
 let manualContext=null,manualBusy=false,manualLoading=false,manualDirty=false,manualCategories=[];
 let page=1,perPage=100,pages=1,total=0,from=0,to=0,seq=0,loading=false,loaded=false,rows=[],timer;
 const filterInputs=Array.from(panel.querySelectorAll('[data-transfer-filter]'));
@@ -46,7 +46,7 @@ function rowHtml(row){
   html+='<td class="pb-icon-column pb-transfer-unavailable">'+icon('external-link-alt','Open listing')+' '+icon('pencil-alt','Edit listing')+'</td>'+unavailable('pb-channel-stats');
  }
  html+=unavailable()+'<td><button type="button" class="btn btn-sm btn-outline-secondary" disabled>'+esc(t('{count} components',{count:1}))+'</button></td><td>';
- if(ready&&cfg.canEdit&&!busy&&!loading)html+='<a class="btn btn-sm btn-success" title="'+esc(t('Move to Product Builder'))+'" data-transfer-prepare="'+Number(row.id)+'" href="index.php?page=product_builder&amp;transfer='+Number(row.id)+'"><i class="fas fa-arrow-right mr-1" aria-hidden="true"></i>'+esc(t('Product Builder'))+'</a>';
+ if(ready&&cfg.canEdit&&!busy&&!loading)html+='<a class="btn btn-sm btn-success" title="'+esc(t('Move to Product Builder'))+'" data-transfer-prepare="'+Number(row.id)+'" href="index.php?page=product_builder&amp;transfer='+Number(row.id)+languageQuery+'"><i class="fas fa-arrow-right mr-1" aria-hidden="true"></i>'+esc(t('Product Builder'))+'</a>';
  else html+='<button type="button" class="btn btn-sm btn-outline-secondary" disabled title="'+esc(linked?(row.product_sku||t('Listing created')):t('Set IMG to Ready to continue.'))+'">'+esc(t(linked?'Listing created':'Product Builder'))+'</button>';
  if(row.source_kind==='manual'&&!linked&&cfg.canPrepareTransfers)html+='<button type="button" class="btn btn-sm btn-outline-info pb-transfer-manual-edit" data-manual-transfer-edit="'+Number(row.id)+'" title="'+esc(t('Edit manual transfer'))+'" aria-label="'+esc(t('Edit manual transfer'))+'"'+(busy||loading?' disabled':'')+'><i class="fas fa-pencil-alt" aria-hidden="true"></i></button>';
  if(cfg.canDeleteTransfers&&!linked)html+='<button type="button" class="btn btn-sm btn-outline-danger ml-1 mt-1" data-transfer-delete="'+Number(row.id)+'" title="'+esc(t('Delete transfer'))+'" aria-label="'+esc(t('Delete transfer'))+'"'+(busy||loading?' disabled':'')+'><i class="fas fa-trash-alt" aria-hidden="true"></i></button>';

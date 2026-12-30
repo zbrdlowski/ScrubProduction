@@ -17,6 +17,7 @@ if ($orderId <= 0) {
 $_GET = [
   'page' => 'custom_orders',
   'custom_order_id' => (string) $orderId,
+  'help_lang' => $_POST['help_lang'] ?? $_GET['help_lang'] ?? null,
 ];
 if ($editItemId > 0) {
   $_GET['edit_item_id'] = (string) $editItemId;

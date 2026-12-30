@@ -9,8 +9,6 @@
     return text.replace(/\{(\w+)\}/g, (match, name) => Object.hasOwn(values, name) ? String(values[name]) : match);
   };
   document.documentElement.lang = cfg.language;
-  if (cfg.languageCookie) document.cookie = cfg.languageCookie + '=' + cfg.language +
-    '; Max-Age=31536000; Path=/; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : '');
   const $ = id => document.getElementById(id);
   const boardEl = $('kb-board');
   const state = { board: null, columns: [], busy: false, search: '', sequence: 0, sortables: [], dragging: false, choosingTemplate: false };

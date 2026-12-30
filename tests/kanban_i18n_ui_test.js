@@ -19,8 +19,7 @@ const assert = require('node:assert/strict');
   await page.route('**/index.php?*',async route=>{
     const url=new URL(route.request().url());
     if(url.searchParams.get('page')!=='kanban')return route.continue();
-    const pref=(await page.context().cookies()).find(c=>c.name==='kanban_lang_701')?.value;
-    const lang=url.searchParams.get('kb_lang')||pref||'sk';
+    const lang=url.searchParams.get('kb_lang')||'sk'; // Fixture employee's profile language.
     await route.fulfill({contentType:'text/html',body:fixtures[lang]});
   });
   await page.route('**/scripts/kanban/api.php*',async route=>{
@@ -69,7 +68,8 @@ const assert = require('node:assert/strict');
     assert.equal(await page.locator('html').getAttribute('lang'),'en');
     assert.equal(await page.locator('[data-template=design] strong').innerText(),'Design');
     assert.equal(await page.locator('[data-template=support] span').innerText(),'New → Handling → Waiting for customer → Resolved');
-    assert.equal((await page.context().cookies()).find(c=>c.name==='kanban_lang_701').value,'en');
+    assert.equal(new URL(page.url()).searchParams.get('kb_lang'),'en');
+    assert.equal((await page.context().cookies()).some(c=>c.name==='kanban_lang_701'),false);
     await page.locator('[data-template=general]').click();await idle();
     assert.equal(await page.locator('.kb-lane-title').first().innerText(),savedColumn.title);
     assert.equal(await page.locator('.kb-card-title').innerText(),savedCard.title);
@@ -106,9 +106,7 @@ const assert = require('node:assert/strict');
     await page.locator('#kb-refresh').click();await idle();
     await page.screenshot({path:'.cache/kanban/i18n-en.png',fullPage:true});
     await page.goto('http://localhost/darkscrub/index.php?page=kanban');await idle();
-    assert.equal(await page.locator('#kb-title').innerText(),'My kanban','Preference survives navigation without query');
-    await page.locator('[data-kb-language=sk]').click();await idle();
-    assert.equal(await page.locator('#kb-title').innerText(),'Môj kanban');
+    assert.equal(await page.locator('#kb-title').innerText(),'Môj kanban','Navigation without an override uses the profile');
     assert.equal(await page.locator('.kb-card-title').innerText(),savedCard.title,'Switch preserves saved text');
     assert.equal(await page.locator('.kb-priority').innerText(),'Vysoká');
     assert.match(await page.locator('.kb-card-bottom').innerText(),/5\. 1\. 2020 · po termíne/);
@@ -131,6 +129,6 @@ const assert = require('node:assert/strict');
     }
     assert(requests.some(r=>r.lang==='sk') && requests.some(r=>r.lang==='en' && r.method==='POST'));
     assert.deepEqual(errors,[]);
-    console.log('kanban_i18n_ui: SK/EN switch placement, persistence, form validation, dates, priorities, templates, API errors, unchanged saved values, and mobile passed.');
+    console.log('kanban_i18n_ui: SK/EN switch placement, profile default, form validation, dates, priorities, templates, API errors, unchanged saved values, and mobile passed.');
   } finally { await browser.close(); }
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -27,6 +27,7 @@ if ($method === 'POST' && (empty($_SESSION['kanban_csrf'])
 }
 session_write_close();
 require_once __DIR__ . '/../../includes/conn.php';
+$GLOBALS['kbLanguage'] = kb_resolve_language(currentEmployeeLanguage($conn));
 require_once __DIR__ . '/service.php';
 try {
     if (!kb_query($pdo, 'SELECT id FROM employees WHERE id = ?', [$employeeId])->fetchColumn()) {

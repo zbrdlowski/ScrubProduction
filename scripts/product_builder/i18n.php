@@ -1,22 +1,16 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__ . '/../../includes/employee_language.php';
+
 /** English source strings are stable keys; application data is never translated. */
 function pb_i18n_dictionary(): array
 {
     static $dictionary;
     return $dictionary ??= json_decode((string) file_get_contents(__DIR__ . '/locales/sk.json'), true, 512, JSON_THROW_ON_ERROR);
 }
-function pb_language_cookie(): string
+function pb_resolve_language(string $profileLanguage = 'SVK'): string
 {
-    return 'product_builder_lang_' . (int) ($_SESSION['user_id'] ?? 0);
-}
-function pb_resolve_language(): string
-{
-    $user = (int) ($_SESSION['user_id'] ?? 0);
-    foreach ([$_GET['pb_lang'] ?? null, $_COOKIE[pb_language_cookie()] ?? null, $_SESSION['product_builder_languages'][$user] ?? null, 'sk'] as $candidate) {
-        if (is_string($candidate) && in_array($candidate, ['sk','en'], true)) return $candidate;
-    }
-    return 'sk';
+    return employeePageLocale($profileLanguage, $_GET['pb_lang'] ?? null);
 }
 function pb_language(): string
 {

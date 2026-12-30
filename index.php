@@ -21,7 +21,11 @@ if (!isset($_SESSION['permission'])) {
 include 'includes/conn.php';
 require_once 'includes/auth.php';
 require_once 'includes/administration_navigation.php';
+require_once 'includes/employee_language.php';
+require_once 'includes/profile_i18n.php';
 require_once 'scripts/kanban/i18n.php';
+require_once 'scripts/product_builder/i18n.php';
+require_once 'scripts/custom_orders/i18n.php';
 
 if (empty($_GET['page'])) {
   header('Location: index.php?page=profile');
@@ -34,10 +38,22 @@ if ($_GET['page'] === 'product_listing_catalog') {
   exit;
 }
 
+$appUserLanguage = currentEmployeeLanguage($conn);
+$appLocale = EMPLOYEE_LANGUAGES[$appUserLanguage];
+$profileLabels = profileTranslator($appUserLanguage);
+$isProductPage = in_array($_GET['page'], ['product_builder', 'product_listings', 'product_controls', 'product_transfers'], true);
+$productPageLocale = $isProductPage ? pb_resolve_language($appUserLanguage) : 'en';
+$GLOBALS['kbLanguage'] = $_GET['page'] === 'kanban' ? kb_resolve_language($appUserLanguage) : $appLocale;
+$pageLocale = 'en';
 if (in_array($_GET['page'], ['profile', 'personal_attendance_detail'], true)) {
-  require_once 'includes/employee_language.php';
-  require_once 'includes/profile_i18n.php';
-  $profileLanguage = employeeLanguageForUser($conn, (int) ($_SESSION['user_id'] ?? 0));
+  $profileLanguage = $appUserLanguage;
+  $pageLocale = $appLocale;
+} elseif ($_GET['page'] === 'kanban') {
+  $pageLocale = kb_language();
+} elseif ($isProductPage) {
+  $pageLocale = $productPageLocale;
+} elseif ($_GET['page'] === 'custom_orders') {
+  $pageLocale = employeePageLocale($appUserLanguage, co_locale_override($_GET['help_lang'] ?? null));
 }
 
 // Page title mapping - user-friendly names for breadcrumb
@@ -55,8 +71,8 @@ $pageLabels = [
   'reports' => 'Reports',
   'settings' => 'Settings',
   'users' => 'Users',
-  'profile' => isset($profileLanguage) ? profileTranslator($profileLanguage)('My Profile') : 'My Profile',
-  'personal_attendance_detail' => isset($profileLanguage) ? profileTranslator($profileLanguage)('Attendance details') : 'Attendance details',
+  'profile' => $profileLabels('My Profile'),
+  'personal_attendance_detail' => $profileLabels('Attendance details'),
   'kanban' => kb_t('My kanban'),
   'social_calendar' => 'Social Media Calendar',
   'kit_diss' => 'Kit Disassembly',
@@ -87,7 +103,7 @@ $pageLabels = [
   'staff_attendance_detail' => 'Staff Attendance Detail',
   'orders_dashboard' => 'Orders Dashboard',
   'year_to_year_statistics' => 'Year to Year Statistics',
-  'custom_orders' => 'Custom Orders',
+  'custom_orders' => co_t('Custom Orders', [], $_GET['page'] === 'custom_orders' ? $pageLocale : 'en'),
   'cleanup' => 'Cleanup',
   'warehouse_fiscal_rollover' => 'Fiškálna uzávierka skladu',
   'holidays' => 'Dovolenky',
@@ -96,10 +112,10 @@ $pageLabels = [
   'status_policies' => 'Status Policies',
   'order_export_reset' => 'Order Export Reset',
   'product_listing_catalog' => 'Product Listing Catalog',
-  'product_builder' => 'Product Builder',
-  'product_listings' => 'Listings',
-  'product_controls' => 'Product Controls',
-  'product_transfers' => 'Transfer D-base',
+  'product_builder' => pb_t('Product Builder', [], $productPageLocale),
+  'product_listings' => pb_t('Listings', [], $productPageLocale),
+  'product_controls' => pb_t('Product Controls', [], $productPageLocale),
+  'product_transfers' => pb_t('Transfer D-base', [], $productPageLocale),
   'vykaz_prace' => 'Activity Report',
   'accounting_payouts' => 'eBay payouty',
   'accounting_paypal' => 'PayPal platby',
@@ -118,7 +134,7 @@ $pageLabels = [
 
 
 <!DOCTYPE html>
-<html lang="en">
+<html lang="<?= $pageLocale ?>">
 
 <head>
   <meta charset="utf-8">

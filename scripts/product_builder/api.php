@@ -12,6 +12,7 @@ function pb_reply(array $data, int $status = 200): void
 }
 if (!isset($_SESSION['permission'])) pb_reply(['ok'=>false,'error'=>'Please sign in to the application.'],401);
 require_once __DIR__ . '/../../includes/conn.php';
+$GLOBALS['pbLanguage'] = pb_resolve_language(currentEmployeeLanguage($conn));
 require_once __DIR__ . '/../../includes/auth.php';
 require_once __DIR__ . '/service.php';
 require_once __DIR__ . '/access.php';

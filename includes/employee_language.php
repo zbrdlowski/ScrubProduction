@@ -8,6 +8,18 @@ function employeeLanguageCode($value): string
     return is_string($value) && isset(EMPLOYEE_LANGUAGES[$value]) ? $value : 'SVK';
 }
 
+function currentEmployeeLanguage(?mysqli $conn): string
+{
+    return $conn === null ? 'SVK' : employeeLanguageForUser($conn, (int) ($_SESSION['user_id'] ?? 0));
+}
+
+function employeePageLocale(string $profileLanguage, $requested = null): string
+{
+    return in_array($requested, EMPLOYEE_LANGUAGES, true)
+        ? $requested
+        : EMPLOYEE_LANGUAGES[employeeLanguageCode($profileLanguage)];
+}
+
 function employeeLanguageForUser(mysqli $conn, int $userId): string
 {
     if ($userId <= 0) {

@@ -1,7 +1,7 @@
 <?php
 require_once __DIR__ . '/../scripts/kanban/i18n.php';
 require_once __DIR__ . '/../scripts/kanban/help.php';
-$GLOBALS['kbLanguage'] = kb_resolve_language();
+$GLOBALS['kbLanguage'] = kb_resolve_language($appUserLanguage ?? currentEmployeeLanguage($conn ?? null));
 if ((int) ($_SESSION['user_id'] ?? 0) <= 0) {
     http_response_code(403);
     echo '<div class="alert alert-warning">' . htmlspecialchars(kb_t('Please sign in to the application.'), ENT_QUOTES, 'UTF-8') . '</div>';
@@ -11,7 +11,6 @@ if ((int) ($_SESSION['user_id'] ?? 0) <= 0) {
 // Do not reuse cached markup from an older deployment or a different signed-in account.
 header('Cache-Control: private, no-store, no-cache, must-revalidate');
 header('Pragma: no-cache');
-$_SESSION['kanban_languages'][(int) $_SESSION['user_id']] = kb_language();
 if (empty($_SESSION['kanban_csrf'])) $_SESSION['kanban_csrf'] = bin2hex(random_bytes(32));
 $kbEscape = static function ($value): string { return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8'); };
 // Content hashes refresh browser assets after upload even when deployment preserves file timestamps.
@@ -128,6 +127,6 @@ $kbJsVersion = substr(hash_file('sha256', __DIR__ . '/../scripts/kanban/kanban.j
   </dialog>
   <noscript><p class="kb-message"><?= $kbEscape(kb_t('Enable JavaScript to use the kanban board.')) ?></p></noscript>
 </section>
-<script>window.kanbanConfig = <?= json_encode(['language' => kb_language(), 'languageCookie' => kb_language_cookie(), 'translations' => kb_language() === 'sk' ? kb_i18n_dictionary() : new stdClass()], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;</script>
+<script>window.kanbanConfig = <?= json_encode(['language' => kb_language(), 'translations' => kb_language() === 'sk' ? kb_i18n_dictionary() : new stdClass()], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;</script>
 <script defer src="scripts/kanban/vendor/Sortable.min.js"></script>
 <script defer src="scripts/kanban/kanban.js?v=<?= $kbEscape($kbJsVersion) ?>"></script>
