@@ -3506,6 +3506,7 @@ ob_start();
     background: rgba(255, 255, 255, 0.025);
     border-bottom: 1px solid rgba(255, 255, 255, 0.10);
     padding: 12px 14px;
+    cursor: pointer;
   }
 
   .order-detail-header-title {
@@ -8406,7 +8407,8 @@ ob_start();
 
   (function () {
     var $toggle = $('#order-header-toggle-<?= $orderId ?>');
-    var $card = $toggle.closest('.order-detail-card');
+    var $header = $toggle.closest('.order-detail-header');
+    var $card = $header.closest('.order-detail-card');
     var $row = $card.closest('.order-detail-row');
 
     function setExpanded(expanded) {
@@ -8418,7 +8420,10 @@ ob_start();
     var currentState = $row.data('orderHeaderExpanded');
     if (typeof currentState === 'boolean') setExpanded(currentState);
 
-    $toggle.off('click.orderHeader').on('click.orderHeader', function () {
+    $header.off('click.orderHeader').on('click.orderHeader', function (event) {
+      var $control = $(event.target).closest('button, a, select, input, textarea, label, [role="button"]');
+      if ($control.length && !$control.is($toggle)) return;
+
       var expanded = $toggle.attr('aria-expanded') !== 'true';
       $row.data('orderHeaderExpanded', expanded);
       setExpanded(expanded);

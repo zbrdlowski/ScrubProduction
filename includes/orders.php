@@ -1991,6 +1991,11 @@ $deptOptions = [
     transition: opacity .2s;
   }
 
+  .order-row .btn-toggle-detail:focus-visible {
+    outline: 2px solid #3f9eff;
+    outline-offset: 2px;
+  }
+
   /* Keď je v tabuľke otvorený riadok — ostatné sa stlmia */
   #ordersTable.table-has-open .order-row:not(.order-row-open) {
     opacity: 0.35;
@@ -3855,6 +3860,10 @@ $deptOptions = [
               (string) ($row['external_order_id'] ?? ''),
               (string) ($row['source_meta'] ?? '')
             );
+            $orderDisplayNumber = trim((string) ($row['order_number'] ?? ''));
+            if ($orderDisplayNumber === '') {
+              $orderDisplayNumber = trim((string) ($row['external_order_id'] ?? ''));
+            }
             $showExternalOrderId = strtoupper(trim((string) ($row['source_code'] ?? ''))) !== 'CUSTOM'
               && !empty($row['external_order_id'])
               && $row['external_order_id'] !== $row['order_number']
@@ -3895,7 +3904,13 @@ $deptOptions = [
               </td>
               <td class="text-center"><?= htmlspecialchars((string) $row['source_code']) ?></td>
               <td class="text-center">
-                <div><?php if ($isSplitChildRow): ?><span class="order-split-arrow">↳</span><?php endif; ?><b><?= htmlspecialchars((string) ($row['order_number'] ?? $row['external_order_id'] ?? '')) ?></b>
+                <div>
+                  <?php if ($isSplitChildRow): ?><span class="order-split-arrow">↳</span><?php endif; ?>
+                  <button type="button" class="btn btn-link p-0 border-0 align-baseline text-reset font-weight-bold btn-toggle-detail"
+                    data-order-id="<?= $orderId ?>" aria-controls="detail-<?= $orderId ?>" aria-expanded="false"
+                    aria-label="Order detail <?= htmlspecialchars($orderDisplayNumber !== '' ? $orderDisplayNumber : (string) $orderId) ?>">
+                    <?= htmlspecialchars($orderDisplayNumber !== '' ? $orderDisplayNumber : '—') ?>
+                  </button>
                 </div>
 
                 <?php if ($showExternalOrderId): ?>
@@ -4185,13 +4200,6 @@ $deptOptions = [
 
 
               <td class="text-nowrap">
-                <span style="padding-left:5px;"></span>
-                <button type="button" class="btn btn-sm btn-outline-light btn-toggle-detail mr-1"
-                  data-order-id="<?= $orderId ?>">
-                  <i class="fas fa-search"></i>
-                </button>
-                </span>
-
                 <?php if ($detailStatusDateRule): ?>
                   <?php if ($detailStatusDateFmt !== ''): ?>
                     <span class="badge badge-secondary ml-2 px-3 py-2"
@@ -4414,8 +4422,8 @@ $deptOptions = [
     const pinnedTop = opts.stabilizeFocus === false ? null : getOrderRowPinnedTop(orderId);
 
     $('.detail-wrap').not($wrap).filter(':visible').stop(true, true).slideUp(120);
-    $('#ordersTable .order-row').removeClass('order-row-open');
-    orderRowById(orderId).addClass('order-row-open');
+    $('#ordersTable .order-row-open').removeClass('order-row-open').find('.btn-toggle-detail').attr('aria-expanded', 'false');
+    orderRowById(orderId).addClass('order-row-open').find('.btn-toggle-detail').attr('aria-expanded', 'true');
     $('#ordersTable').addClass('table-has-open');
 
     stabilizeOrderDetailFocus(orderId, pinnedTop);
@@ -4428,7 +4436,7 @@ $deptOptions = [
     orderDetailFocusToken++;
 
     $wrap.stop(true, true).slideUp(120, function () {
-      $row.removeClass('order-row-open');
+      $row.removeClass('order-row-open').find('.btn-toggle-detail').attr('aria-expanded', 'false');
 
       if (!$('#ordersTable .order-row-open').length) {
         $('#ordersTable').removeClass('table-has-open');
@@ -4629,8 +4637,7 @@ $deptOptions = [
   // klik na celý riadok otvorí detail
   $(document).on('click', '.order-row', function (e) {
 
-    // ak klikol na tlačidlo alebo ikonku → ignoruj
-    if ($(e.target).closest('button, a, .btn, .priority-badge-clickable, [data-quick-item-status-cell]').length) {
+    if ($(e.target).closest('button, a, .btn, input, select, textarea, label, .priority-badge-clickable, [data-quick-item-status-cell]').length) {
       return;
     }
 
