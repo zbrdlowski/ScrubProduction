@@ -3503,10 +3503,33 @@ ob_start();
   }
 
   .order-detail-header {
+    position: relative;
     background: rgba(255, 255, 255, 0.025);
     border-bottom: 1px solid rgba(255, 255, 255, 0.10);
     padding: 12px 14px;
     cursor: pointer;
+    transition: background-color 140ms ease;
+  }
+
+  @media (hover: hover) {
+    .order-detail-header:hover {
+      background-color: rgba(255, 255, 255, 0.075);
+    }
+  }
+
+  .order-detail-header-trigger {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+  }
+
+  .order-detail-header-trigger:focus-visible {
+    outline: 2px solid #3f9eff;
+    outline-offset: -2px;
   }
 
   .order-detail-header-title {
@@ -3517,6 +3540,7 @@ ob_start();
   }
 
   .order-detail-header-bar {
+    position: relative;
     gap: 8px;
   }
 
@@ -3528,10 +3552,6 @@ ob_start();
 
   .order-header-number.copy-success {
     color: #5ee28a;
-  }
-
-  .order-header-toggle[aria-expanded="true"] i {
-    transform: rotate(180deg);
   }
 
   .order-detail-card[data-order-header-expanded="false"] > .order-detail-header {
@@ -5673,14 +5693,12 @@ ob_start();
     data-order-header-expanded="<?= $orderHeaderExpanded ?>"
     style="--order-detail-accent: <?php echo h($detailAccentColor); ?>; border-radius:14px; overflow:hidden;">
     <div class="order-detail-header">
+      <button type="button" class="order-detail-header-trigger"
+        id="order-header-toggle-<?= $orderId ?>"
+        aria-controls="order-header-actions-<?= $orderId ?> order-header-panel-<?= $orderId ?><?= $ordersCanManage ? ' order-header-edit-' . $orderId : '' ?>"
+        aria-expanded="<?= $orderHeaderExpanded ?>" aria-label="Order header"></button>
       <div class="order-detail-header-bar d-flex align-items-center flex-wrap">
         <div class="order-detail-header-title">
-          <button type="button" class="btn btn-sm btn-outline-secondary order-header-toggle"
-            id="order-header-toggle-<?= $orderId ?>"
-            aria-controls="order-header-actions-<?= $orderId ?> order-header-panel-<?= $orderId ?><?= $ordersCanManage ? ' order-header-edit-' . $orderId : '' ?>"
-            aria-expanded="<?= $orderHeaderExpanded ?>" aria-label="Order header" title="Toggle order header">
-            <i class="fas fa-chevron-down" aria-hidden="true"></i>
-          </button>
           <button type="button" class="btn btn-sm btn-copy-inline order-header-number"
             data-copy="<?= h($orderHeaderCopyNumber) ?>" title="Copy order number"
             aria-label="Copy order number <?= h($orderHeaderCopyNumber) ?>">

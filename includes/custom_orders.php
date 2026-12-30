@@ -1573,6 +1573,16 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
     transition: opacity .2s ease;
   }
 
+  #customOrdersTable > tbody > .custom-order-table-row > td {
+    transition: background-color 140ms ease;
+  }
+
+  @media (hover: hover) {
+    #customOrdersTable > tbody > .custom-order-table-row:hover > td {
+      background-color: rgba(255, 255, 255, 0.075);
+    }
+  }
+
   /* Pri otvorenom detaile stlm ostatne objednavky rovnako ako v Orders. */
   #customOrdersTable.table-has-open .custom-order-table-row:not(.order-row-open) {
     opacity: .35;
@@ -1582,12 +1592,8 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
     opacity: 1 !important;
   }
 
-  .custom-order-table-row:hover td {
-    background: rgba(60, 141, 188, .12);
-  }
-
-  .custom-order-table-row.order-row-open td {
-    background: rgba(60, 141, 188, .18);
+  #customOrdersTable > tbody > .custom-order-table-row.order-row-open > td {
+    background-image: linear-gradient(rgba(60, 141, 188, .18), rgba(60, 141, 188, .18));
     border-bottom-color: transparent;
   }
 

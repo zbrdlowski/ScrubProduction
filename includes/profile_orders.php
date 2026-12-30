@@ -170,6 +170,16 @@ function profileRoleBadge(string $role, Closure $translate): string
     cursor: pointer;
 }
 
+.profile-orders-table > tbody > .profile-order-row > td {
+    transition: background-color 140ms ease;
+}
+
+@media (hover: hover) {
+    .profile-orders-table > tbody > .profile-order-row:hover > td {
+        background-color: rgba(255, 255, 255, 0.075);
+    }
+}
+
 .profile-orders-table .orders-status-chip {
     display: inline-flex;
     align-items: center;
@@ -252,7 +262,7 @@ function profileRoleBadge(string $role, Closure $translate): string
     border-color: rgba(255,255,255,.35);
 }
 </style>
-<table class="table table-bordered table-hover table-sm profile-orders-table">
+<table class="table table-bordered table-sm profile-orders-table">
     <thead>
         <tr>
             <th width="7%"><?= $profileOrdersText('Date') ?></th>

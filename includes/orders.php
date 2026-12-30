@@ -1991,6 +1991,16 @@ $deptOptions = [
     transition: opacity .2s;
   }
 
+  #ordersTable > tbody > .order-row > td {
+    transition: background-color 140ms ease;
+  }
+
+  @media (hover: hover) {
+    #ordersTable > tbody > .order-row:hover > td {
+      background-color: rgba(255, 255, 255, 0.075);
+    }
+  }
+
   .order-row .btn-toggle-detail:focus-visible {
     outline: 2px solid #3f9eff;
     outline-offset: 2px;
@@ -2007,7 +2017,7 @@ $deptOptions = [
 
   /* Otvorený riadok — výrazný highlight */
   #ordersTable .order-row.order-row-open>td {
-    background: linear-gradient(90deg, rgba(63, 158, 255, 0.24), rgba(63, 158, 255, 0.11)) !important;
+    background-image: linear-gradient(90deg, rgba(63, 158, 255, 0.24), rgba(63, 158, 255, 0.11)) !important;
     border-top: 1px solid rgba(63, 158, 255, 0.45) !important;
     border-bottom: 1px solid rgba(63, 158, 255, 0.45) !important;
     box-shadow: inset 4px 0 0 #3f9eff;
@@ -2214,7 +2224,7 @@ $deptOptions = [
   }
 
   #ordersTable .order-row.order-customs-id-missing:not(.order-row-open)>td {
-    background: linear-gradient(90deg, rgba(220, 53, 69, .25), rgba(255, 193, 7, .16)) !important;
+    background-image: linear-gradient(90deg, rgba(220, 53, 69, .25), rgba(255, 193, 7, .16)) !important;
     border-top-color: rgba(255, 87, 87, .72) !important;
     border-bottom-color: rgba(255, 87, 87, .72) !important;
   }
@@ -3751,7 +3761,7 @@ $deptOptions = [
       <?php endif; ?>
     <?php endif; ?>
     <div id="ordersTableWrap">
-      <table id="ordersTable" class="table table-bordered table-hover table-sm<?= $isPendingContactView ? ' orders-pending-contacts' : '' ?>">
+      <table id="ordersTable" class="table table-bordered table-sm<?= $isPendingContactView ? ' orders-pending-contacts' : '' ?>">
         <thead>
           <tr style="background:#343a40;color:#fff;">
             <th class="text-center" width="5%">Import</th>
