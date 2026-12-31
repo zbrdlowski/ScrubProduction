@@ -1,15 +1,13 @@
 <?php
 declare(strict_types=1);
 
-require_once __DIR__ . '/conn.php';
 require_once __DIR__ . '/auth.php';
-require_once dirname(__DIR__) . '/scripts/custom_orders/i18n.php';
-$customOrderHelpOverride = co_locale_override($_GET['help_lang'] ?? null);
-$customOrdersLocale = employeePageLocale($appUserLanguage ?? currentEmployeeLanguage($conn), $customOrderHelpOverride);
 if (!auth_can('custom_orders.view')) {
-  echo '<div class="alert alert-danger">' . co_e('No permission to view Custom Orders.') . '</div>';
+  echo '<div class="alert alert-danger">Na Custom Orders nemáte oprávnenie.</div>';
   return;
 }
+require_once __DIR__ . '/conn.php';
+require_once __DIR__ . '/employee_language.php';
 require_once dirname(__DIR__) . '/scripts/custom_orders/helpers.php';
 require_once __DIR__ . '/orders_workflow_helpers.php';
 
@@ -19,6 +17,9 @@ $customOrdersCanUpdateStatus = auth_can('custom_orders.work');
 $customOrdersCanDeleteItems = auth_can('custom_orders.items.delete') || auth_can('custom_orders.delete');
 $customOrderCustomerServiceOnlyStatusCodes = array_fill_keys(customOrdersCustomerServiceOnlyStatusCodes(), true);
 $customOrdersCurrentUserId = (int) ($_SESSION['user_id'] ?? 0);
+$customOrderHelpOverride = is_string($_GET['help_lang'] ?? null) ? strtolower(trim($_GET['help_lang'])) : '';
+$customOrderHelpOverride = in_array($customOrderHelpOverride, EMPLOYEE_LANGUAGES, true) ? $customOrderHelpOverride : '';
+$customOrderHelpLang = employeePageLocale($appUserLanguage ?? currentEmployeeLanguage($conn), $customOrderHelpOverride);
 // CUSTOM ORDERS NOTE AUDIT: Sem dopln employee ID konatela alebo dalsich ludi,
 // ktori smu vidiet vymazane poznamky a kompletne pred-editacne verzie.
 // Permission 900 ma pristup automaticky.
@@ -28,16 +29,16 @@ $customOrderNoteAuditViewerEmployeeIds = [
 $customOrdersCanViewNoteAudit = auth_can('custom_orders.audit');
 if (!$customOrdersCanContribute) {
   http_response_code(403);
-  echo '<div class="alert alert-danger">' . co_e('No permission to view Custom Orders.') . '</div>';
+  echo '<div class="alert alert-danger">No permission to view Custom Orders.</div>';
   return;
 }
 
 customOrdersEnsureSchema($conn);
 
 $flash = customOrdersTakeFlash();
-$statuses = array_map('co_t', customOrdersOrderStatuses());
-$allowedTypes = array_map('co_t', customOrdersAllowedItemTypes());
-$paymentKinds = array_map('co_t', customOrdersPaymentKinds());
+$statuses = customOrdersOrderStatuses();
+$allowedTypes = customOrdersAllowedItemTypes();
+$paymentKinds = customOrdersPaymentKinds();
 // CUSTOM ORDERS: Ak treba pridaj novy sposob platby, napr. Card, Bank Transfer, Cash, PayPal, Stripe.
 $customOrderPaymentMethods = ['PayPal', 'Bank Transfer', 'Cash'];
 // CUSTOM ORDERS: Ak treba pridaj novy sposob dopravy, napr. DHL, GLS, FedEx Economy, FedEx Express, Post, Pick Up.
@@ -82,7 +83,7 @@ $customOrderTabSets = [
 ];
 $customOrderNumberAssignedDateTabs = array_fill_keys(['open_so', 'draft_x', 'draft_ad_changes', 'draft_ready', 'draft_sent'], true);
 $customOrderDraftTabCodes = ['DRAFT_X', 'DRAFT_AD_CHANGES', 'DRAFT_READY', 'DRAFT_SENT'];
-$customOrderComplexityOptions = array_map('co_t', customOrdersComplexityOptions());
+$customOrderComplexityOptions = customOrdersComplexityOptions();
 
 // CUSTOM ORDERS: Predvoleny stav zbalovacich sekcii.
 // true = po nacitani rozbalena, false = po nacitani zbalena.
@@ -100,7 +101,7 @@ foreach ($assignableEmployees as $employee) {
     continue;
   }
   $employeeName = trim(((string) ($employee['firstname'] ?? '')) . ' ' . ((string) ($employee['lastname'] ?? '')));
-  $customOrderOwnerOptions[$employeeId] = $employeeName !== '' ? $employeeName : co_t('Employee #{id}', ['id' => $employeeId]);
+  $customOrderOwnerOptions[$employeeId] = $employeeName !== '' ? $employeeName : ('Employee #' . $employeeId);
 }
 $invalidFields = [];
 if (is_array($flash['meta']['invalid_fields'] ?? null)) {
@@ -640,9 +641,9 @@ function selectedText(array $map, string $key): string
 function customOrderComplexityLabel(int $level, array $options): string
 {
   if ($level <= 0) {
-    return co_t('Not selected');
+    return 'Not selected';
   }
-  return $options[$level] ?? co_t('Level {level}', ['level' => $level]);
+  return $options[$level] ?? ('Level ' . $level);
 }
 
 function customOrderFilterActive($value): string
@@ -989,14 +990,14 @@ function customOrderHelpMap(string $lang = 'sk'): array
 
 function customOrderHelp(string $key): string
 {
-  global $customOrdersLocale;
-  $map = customOrderHelpMap($customOrdersLocale);
+  global $customOrderHelpLang;
+  $map = customOrderHelpMap($customOrderHelpLang);
   if (empty($map[$key])) {
     return '';
   }
 
   $text = htmlspecialchars($map[$key], ENT_QUOTES, 'UTF-8');
-  return ' <span class="custom-help-icon" lang="' . $customOrdersLocale . '" data-help="' . $text . '" title="' . $text . '" aria-label="' . co_e('Help') . '" tabindex="0">i</span>';
+  return ' <span class="custom-help-icon" lang="' . $customOrderHelpLang . '" data-help="' . $text . '" title="' . $text . '" aria-label="Help" tabindex="0">i</span>';
 }
 
 function customOrderInvalid(array $invalidFields, string $key): string
@@ -1086,14 +1087,14 @@ function customOrderCopyButton(string $value): string
     return '';
   }
 
-  return ' <button type="button" class="btn btn-xs btn-copy-inline" data-copy="' . h($value) . '" title="' . co_e('Copy') . '">📋</button>';
+  return ' <button type="button" class="btn btn-xs btn-copy-inline" data-copy="' . htmlspecialchars($value, ENT_QUOTES, 'UTF-8') . '" title="Copy">📋</button>';
 }
 
 function customOrderNoteAuthorAvatar(array $note): string
 {
   $authorName = trim((string) ($note['author_name'] ?? ''));
   if ($authorName === '') {
-    $authorName = (int) ($note['created_by'] ?? 0) > 0 ? co_t('Employee #{id}', ['id' => (int) $note['created_by']]) : co_t('System');
+    $authorName = (int) ($note['created_by'] ?? 0) > 0 ? ('Employee #' . (int) $note['created_by']) : 'System';
   }
 
   $photo = trim((string) ($note['author_photo'] ?? ''));
@@ -1118,25 +1119,27 @@ function customOrderNoteAuditHistoryHtml(array $revisions): string
     return '';
   }
 
-  $html = '<details class="custom-note-audit-history"><summary>' . co_e('Restricted audit history ({count})', ['count' => count($revisions)]) . '</summary>';
+  $html = '<details class="custom-note-audit-history"><summary>Restricted audit history (' . count($revisions) . ')</summary>';
   foreach ($revisions as $revision) {
     $action = strtoupper(trim((string) ($revision['revision_action'] ?? 'CHANGE')));
     $actor = trim((string) ($revision['actor_name'] ?? ''));
     if ($actor === '') {
       $actor = (int) ($revision['actor_employee_id'] ?? 0) > 0
-        ? co_t('Employee #{id}', ['id' => (int) $revision['actor_employee_id']])
-        : co_t('System');
+        ? ('Employee #' . (int) $revision['actor_employee_id'])
+        : 'System';
     }
     $when = trim((string) ($revision['created_at'] ?? ''));
     $oldBody = (string) ($revision['old_body'] ?? '');
     $newBody = (string) ($revision['new_body'] ?? '');
 
     $html .= '<div class="custom-note-audit-revision">';
-    $html .= '<strong>' . co_e(ucfirst(strtolower($action))) . '</strong> · ' . h($actor) . ' · ' . h($when);
-    $html .= '<div class="custom-note-audit-version"><strong>' . co_e('Before:') . '</strong> '
+    $html .= '<strong>' . htmlspecialchars($action, ENT_QUOTES, 'UTF-8') . '</strong> by '
+      . htmlspecialchars($actor, ENT_QUOTES, 'UTF-8') . ' at '
+      . htmlspecialchars($when, ENT_QUOTES, 'UTF-8');
+    $html .= '<div class="custom-note-audit-version"><strong>Before:</strong> '
       . htmlspecialchars($oldBody, ENT_QUOTES, 'UTF-8') . '</div>';
     if ($action !== 'DELETE') {
-      $html .= '<div class="custom-note-audit-version"><strong>' . co_e('After:') . '</strong> '
+      $html .= '<div class="custom-note-audit-version"><strong>After:</strong> '
         . htmlspecialchars($newBody, ENT_QUOTES, 'UTF-8') . '</div>';
     }
     $html .= '</div>';
@@ -1228,9 +1231,7 @@ function customOrderRenderSpecFieldInput(mysqli $conn, array $definition, array 
     $currentValue,
     [],
     '',
-    trim('name="' . htmlspecialchars($fieldName, ENT_QUOTES, 'UTF-8') . '" ' . $extraAttr),
-    co_t('Select...'),
-    'co_t'
+    trim('name="' . htmlspecialchars($fieldName, ENT_QUOTES, 'UTF-8') . '" ' . $extraAttr)
   );
 }
 
@@ -1239,28 +1240,28 @@ if ($selectedOrder) {
   // Export uses saved values, so warnings must not hide missing data after unsaved edits.
   $customOrderExportInvalidFields = array_fill_keys(customOrdersExportValidation($selectedOrder)['fields'], true);
   $customOrderExportFieldLabels = [
-    'official_prefix' => 'Official order number',
-    'customer_name' => 'Customer name or nickname',
-    'shipping_name' => 'Recipient name',
-    'shipping_street' => 'Shipping street and house number',
-    'shipping_city' => 'Shipping city',
-    'shipping_zip' => 'Shipping postal code / ZIP',
-    'shipping_country' => 'Shipping country',
-    'shipping_state' => 'Shipping state / province',
+    'official_prefix' => ['Official order number', 'Oficiálne číslo objednávky'],
+    'customer_name' => ['Customer name or nickname', 'Meno zákazníka alebo prezývka'],
+    'shipping_name' => ['Recipient name', 'Meno príjemcu'],
+    'shipping_street' => ['Shipping street and house number', 'Ulica a číslo doručenia'],
+    'shipping_city' => ['Shipping city', 'Mesto doručenia'],
+    'shipping_zip' => ['Shipping postal code / ZIP', 'PSČ doručenia'],
+    'shipping_country' => ['Shipping country', 'Krajina doručenia'],
+    'shipping_state' => ['Shipping state / province', 'Štát / provincia doručenia'],
   ];
-  foreach ($customOrderExportFieldLabels as $field => $label) {
+  foreach ($customOrderExportFieldLabels as $field => $labels) {
     if (isset($customOrderExportInvalidFields[$field])) {
-      $customOrderExportMissingFields[] = co_t($label);
+      $customOrderExportMissingFields[] = $labels[$customOrderHelpLang === 'en' ? 0 : 1];
     }
   }
   if (empty($selectedOrder['items'])) {
-    $customOrderExportMissingFields[] = co_t('At least one order item');
+    $customOrderExportMissingFields[] = $customOrderHelpLang === 'en' ? 'At least one order item' : 'Aspoň jedna položka objednávky';
   }
   if (customOrdersContactValue($selectedOrder, 'email') === '') {
-    $customOrderExportMissingFields[] = co_t('Contact email');
+    $customOrderExportMissingFields[] = $customOrderHelpLang === 'en' ? 'Contact email' : 'Kontaktný e-mail';
   }
   if (customOrdersContactValue($selectedOrder, 'phone') === '') {
-    $customOrderExportMissingFields[] = co_t('Contact phone number');
+    $customOrderExportMissingFields[] = $customOrderHelpLang === 'en' ? 'Contact phone number' : 'Kontaktné telefónne číslo';
   }
 }
 $customOrderExportMissingFieldsJson = json_encode($customOrderExportMissingFields, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
@@ -1269,19 +1270,19 @@ if ($difficultyFilter > 0) {
   $customOrderActiveFilterBadges[] = ['label' => 'Difficulty', 'display' => customOrderComplexityLabel($difficultyFilter, $customOrderComplexityOptions)];
 }
 if ($ownerFilter > 0) {
-  $customOrderActiveFilterBadges[] = ['label' => 'Owner', 'display' => $customOrderOwnerOptions[$ownerFilter] ?? co_t('Employee #{id}', ['id' => $ownerFilter])];
+  $customOrderActiveFilterBadges[] = ['label' => 'Owner', 'display' => $customOrderOwnerOptions[$ownerFilter] ?? ('Employee #' . $ownerFilter)];
 }
 if ($countryFilter !== '') {
   $customOrderActiveFilterBadges[] = ['label' => 'Country', 'display' => $countryFilter];
 }
 if ($sourceFilter !== '') {
-  $customOrderActiveFilterBadges[] = ['label' => 'Source', 'display' => co_t($sourceFilter)];
+  $customOrderActiveFilterBadges[] = ['label' => 'Source', 'display' => $sourceFilter];
 }
 if ($paymentFilter !== '') {
-  $customOrderActiveFilterBadges[] = ['label' => 'Payment', 'display' => co_t($paymentFilter)];
+  $customOrderActiveFilterBadges[] = ['label' => 'Payment', 'display' => $paymentFilter];
 }
 if ($shippingFilter !== '') {
-  $customOrderActiveFilterBadges[] = ['label' => 'Shipping', 'display' => co_t($shippingFilter)];
+  $customOrderActiveFilterBadges[] = ['label' => 'Shipping', 'display' => $shippingFilter];
 }
 if ($itemTypeFilter !== '') {
   $customOrderActiveFilterBadges[] = ['label' => 'Product Type', 'display' => selectedText($allowedTypes, $itemTypeFilter)];
@@ -1302,7 +1303,7 @@ $customOrdersHasActiveFilters = !empty($customOrderActiveFilterBadges);
 $customOrdersFilterCollapseShow = $customOrdersHasActiveFilters ? 'show' : '';
 $graphicsMaterialOptions = customOrderLoadSpecDropdownOptions($conn, 'graphics_material');
 $graphicsFinishOptions = customOrderLoadSpecDropdownOptions($conn, 'graphics_finish');
-$graphicsSubcategoryLabels = array_map('co_t', customOrdersGraphicsSubcategoryLabels());
+$graphicsSubcategoryLabels = customOrdersGraphicsSubcategoryLabels();
 $productSpecDefinitions = [
   'G' => productSpecFieldDefinitions($conn, 'G'),
   'P' => productSpecFieldDefinitions($conn, 'P'),
@@ -1322,7 +1323,7 @@ foreach (array_keys($allowedTypes) as $statusTypeCode) {
     $statusMapKey = $statusTypeCode . '|' . strtoupper((string) $statusSubcategory);
     foreach (customOrdersItemStatusDefinitions($conn, $statusDummyItem, true) as $statusCode => $statusMeta) {
       $customBuilderStatusMap[$statusMapKey][$statusCode] = [
-        'label' => co_t((string) ($statusMeta['label'] ?? $statusCode)),
+        'label' => (string) ($statusMeta['label'] ?? $statusCode),
         'color' => (string) ($statusMeta['color'] ?? ''),
       ];
     }
@@ -4054,29 +4055,29 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
 
 </style>
 
-<div class="container-fluid" lang="<?= $customOrdersLocale ?>" data-custom-orders-app>
+<div class="container-fluid">
   <?php if ($flash): ?>
-    <div class="alert alert-<?= h($flash['type']) ?>"><?= h(co_message((string) $flash['message'])) ?></div>
+    <div class="alert alert-<?= h($flash['type']) ?>"><?= h($flash['message']) ?></div>
   <?php endif; ?>
   <?php if ($moduleLoadError !== null): ?>
     <div class="alert alert-danger">
-      <?= co_e('Custom Orders module could not load database data.') ?><br>
-      <strong><?= co_e('Database error:') ?></strong> <?= h($moduleLoadError) ?><br>
-      <?= co_e('Please run the latest custom orders SQL migration on this environment.') ?>
+      Custom Orders module could not load database data.<br>
+      <strong>Database error:</strong> <?= h($moduleLoadError) ?><br>
+      Please run the latest custom orders SQL migration on this environment.
     </div>
   <?php endif; ?>
 
   <div class="custom-orders-page-header d-flex align-items-center justify-content-between flex-wrap mb-3">
     <div class="custom-orders-header-title d-flex align-items-center">
-      <h3 class="mb-0 mr-3"><?= co_e('Custom Orders') ?></h3>
-      <div class="btn-group btn-group-sm" role="group" aria-label="<?= co_e('Language') ?>">
+      <h3 class="mb-0 mr-3">Custom Orders</h3>
+      <div class="btn-group btn-group-sm" role="group" aria-label="Tooltip language">
         <a href="<?= h(customOrderBuildUrl($selectedOrderId > 0 ? $selectedOrderId : null, ['help_lang' => 'sk'])) ?>"
-          class="btn <?= $customOrdersLocale === 'sk' ? 'btn-info' : 'btn-outline-light' ?>" lang="sk" hreflang="sk" aria-label="Slovenčina" title="Slovenčina" aria-current="<?= $customOrdersLocale === 'sk' ? 'true' : 'false' ?>">
-          <span class="custom-help-lang-btn"><?= customOrderFlagIcon('sk', 'Slovensko') ?><span>SK</span></span>
+          class="btn <?= $customOrderHelpLang === 'sk' ? 'btn-info' : 'btn-outline-light' ?>">
+          <span class="custom-help-lang-btn"><?= customOrderFlagIcon('sk', 'Slovakia') ?><span>SK Help</span></span>
         </a>
         <a href="<?= h(customOrderBuildUrl($selectedOrderId > 0 ? $selectedOrderId : null, ['help_lang' => 'en'])) ?>"
-          class="btn <?= $customOrdersLocale === 'en' ? 'btn-info' : 'btn-outline-light' ?>" lang="en" hreflang="en" aria-label="English" title="English" aria-current="<?= $customOrdersLocale === 'en' ? 'true' : 'false' ?>">
-          <span class="custom-help-lang-btn"><?= customOrderFlagIcon('gb', 'United Kingdom') ?><span>EN</span></span>
+          class="btn <?= $customOrderHelpLang === 'en' ? 'btn-info' : 'btn-outline-light' ?>">
+          <span class="custom-help-lang-btn"><?= customOrderFlagIcon('gb', 'United Kingdom') ?><span>EN Help</span></span>
         </a>
       </div>
     </div>
@@ -4085,7 +4086,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
       <?php if ($customOrderHelpOverride !== ''): ?><input type="hidden" name="help_lang" value="<?= h($customOrderHelpOverride) ?>"><?php endif; ?>
       <input type="hidden" name="tab" value="all">
       <div class="input-group input-group-sm">
-        <input type="text" name="q" class="form-control" value="<?= h($query) ?>" placeholder="<?= co_e('Lead no., order no., email, name, company, company ID, phone, nick') ?>" aria-label="<?= co_e('Search custom orders') ?>">
+        <input type="text" name="q" class="form-control" value="<?= h($query) ?>" placeholder="Lead no., order no., email, name, company, company ID, phone, nick" aria-label="Search custom orders">
         <div class="input-group-append">
           <button class="btn btn-outline-info" type="submit"><i class="fas fa-search"></i></button>
         </div>
@@ -4096,16 +4097,16 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
       <div class="custom-order-header-actions">
         <form method="post" action="scripts/custom_orders/import_email_lead.php" enctype="multipart/form-data" class="mb-0 custom-order-email-import-form">
           <label class="btn btn-info mb-0">
-            <i class="fas fa-envelope-open-text mr-1"></i><?= co_e('Import Email Lead') ?>
+            <i class="fas fa-envelope-open-text mr-1"></i>Import Email Lead
             <input type="file" name="email_file" accept=".eml,message/rfc822,text/plain" class="custom-order-email-import-input" onchange="if (this.files && this.files.length) this.form.submit();">
           </label>
         </form>
         <form method="post" action="scripts/custom_orders/create_order.php" class="mb-0" data-new-custom-lead-form>
-          <button type="submit" class="btn btn-success" data-new-custom-lead-button><?= co_e('New Custom Lead') ?></button>
+          <button type="submit" class="btn btn-success" data-new-custom-lead-button>New Custom Lead</button>
         </form>
       </div>
     <?php else: ?>
-      <span class="badge badge-secondary"><i class="fas fa-user-check mr-1"></i><?= co_e('Limited access') ?></span>
+      <span class="badge badge-secondary"><i class="fas fa-user-check mr-1"></i>Limited access</span>
     <?php endif; ?>
   </div>
   <?php if ($customOrdersCanManage): ?>
@@ -4113,19 +4114,19 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
     <div class="modal-dialog" role="document">
       <div class="modal-content bg-dark">
         <div class="modal-header">
-          <h5 class="modal-title"><?= co_e('Custom Order Number Seeds') ?></h5>
+          <h5 class="modal-title">Custom Order Number Seeds</h5>
           <button type="button" class="close text-white" data-dismiss="modal"><span>&times;</span></button>
         </div>
         <form method="post" action="scripts/custom_orders/update_sequences.php">
           <div class="modal-body">
             <input type="hidden" name="custom_order_id" value="0">
-            <div class="form-group"><label><?= co_e('SO next seed') ?><?= customOrderHelp('seq_so') ?></label><input type="number" name="seq_so" class="form-control" value="<?= (int) $sequences['SO'] ?>"></div>
-            <div class="form-group"><label><?= co_e('GO next seed') ?><?= customOrderHelp('seq_go') ?></label><input type="number" name="seq_go" class="form-control" value="<?= (int) $sequences['GO'] ?>"></div>
-            <div class="form-group mb-0"><label><?= co_e('SC next seed') ?><?= customOrderHelp('seq_sc') ?></label><input type="number" name="seq_sc" class="form-control" value="<?= (int) $sequences['SC'] ?>"></div>
+            <div class="form-group"><label>SO next seed<?= customOrderHelp('seq_so') ?></label><input type="number" name="seq_so" class="form-control" value="<?= (int) $sequences['SO'] ?>"></div>
+            <div class="form-group"><label>GO next seed<?= customOrderHelp('seq_go') ?></label><input type="number" name="seq_go" class="form-control" value="<?= (int) $sequences['GO'] ?>"></div>
+            <div class="form-group mb-0"><label>SC next seed<?= customOrderHelp('seq_sc') ?></label><input type="number" name="seq_sc" class="form-control" value="<?= (int) $sequences['SC'] ?>"></div>
           </div>
           <div class="modal-footer">
-            <button type="button" class="btn btn-secondary" data-dismiss="modal"><?= co_e('Cancel') ?></button>
-            <button type="submit" class="btn btn-primary"><?= co_e('Save Seeds') ?></button>
+            <button type="button" class="btn btn-secondary" data-dismiss="modal">Cancel</button>
+            <button type="submit" class="btn btn-primary">Save Seeds</button>
           </div>
         </form>
       </div>
@@ -4135,15 +4136,15 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
     <div class="modal-dialog" role="document">
       <div class="modal-content bg-dark text-light">
         <div class="modal-header">
-          <h5 class="modal-title" id="custom-order-number-modal-title"><?= co_e('Assign Official Order Number') ?></h5>
-          <button type="button" class="close text-white custom-official-number-modal-close" data-dismiss="modal" aria-label="<?= co_e('Close') ?>"><span aria-hidden="true">&times;</span></button>
+          <h5 class="modal-title" id="custom-order-number-modal-title">Assign Official Order Number</h5>
+          <button type="button" class="close text-white custom-official-number-modal-close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
         </div>
         <form method="post" action="scripts/custom_orders/assign_official_number.php" id="custom-order-number-form" novalidate>
           <div class="modal-body">
             <input type="hidden" name="custom_order_id" value="0">
             <div class="custom-official-number-choice">
               <div class="form-group mb-0">
-                <label for="custom-official-prefix"><?= co_e('Number branch') ?></label>
+                <label for="custom-official-prefix">Number branch</label>
                 <select id="custom-official-prefix" name="official_prefix" class="form-control" required>
                   <option value="SO" selected>SO</option>
                   <option value="GO">GO</option>
@@ -4151,16 +4152,16 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                 </select>
               </div>
               <div class="form-group mb-0">
-                <label for="custom-official-sequence-value"><?= co_e('Number') ?></label>
-                <input id="custom-official-sequence-value" type="text" name="official_sequence_value" class="form-control" maxlength="32" placeholder="<?= co_e('21603 or SO20930-3') ?>" autocapitalize="characters" spellcheck="false" required>
+                <label for="custom-official-sequence-value">Number</label>
+                <input id="custom-official-sequence-value" type="text" name="official_sequence_value" class="form-control" maxlength="32" placeholder="21603 or SO20930-3" autocapitalize="characters" spellcheck="false" required>
               </div>
             </div>
             <div class="form-group mt-3 mb-0" data-official-number-complexity hidden>
-              <label for="custom-official-complexity"><?= co_e('Complexity') ?></label>
+              <label for="custom-official-complexity">Complexity</label>
               <select id="custom-official-complexity" name="number_complexity_level" class="form-control" disabled>
-                <option value="" selected disabled><?= co_e('— Select complexity —') ?></option>
+                <option value="" selected disabled>— Select complexity —</option>
                 <?php foreach ($customOrderComplexityOptions as $level => $label): ?>
-                  <option value="<?= (int) $level ?>"><?= co_e($label) ?></option>
+                  <option value="<?= (int) $level ?>"><?= h($label) ?></option>
                 <?php endforeach; ?>
               </select>
             </div>
@@ -4168,8 +4169,8 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
             <div class="alert alert-danger mt-2 mb-0" data-official-number-warning role="alert" hidden></div>
           </div>
           <div class="modal-footer">
-            <button type="button" class="btn btn-secondary custom-official-number-modal-close" data-dismiss="modal"><?= co_e('Cancel') ?></button>
-            <button type="submit" class="btn btn-warning" data-official-number-confirm disabled><?= co_e('Assign Number') ?></button>
+            <button type="button" class="btn btn-secondary custom-official-number-modal-close" data-dismiss="modal">Cancel</button>
+            <button type="submit" class="btn btn-warning" data-official-number-confirm disabled>Assign Number</button>
           </div>
         </form>
       </div>
@@ -4182,21 +4183,21 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
       <div class="modal-dialog" role="document">
         <form class="modal-content bg-dark text-light">
           <div class="modal-header">
-            <h5 class="modal-title" id="custom-order-complexity-title"><?= co_e('Select Complexity') ?></h5>
-            <button type="button" class="close text-white" data-close-complexity-modal aria-label="<?= co_e('Close') ?>"><span aria-hidden="true">&times;</span></button>
+            <h5 class="modal-title" id="custom-order-complexity-title">Select Complexity</h5>
+            <button type="button" class="close text-white" data-close-complexity-modal aria-label="Close"><span aria-hidden="true">&times;</span></button>
           </div>
           <div class="modal-body">
-            <label for="custom-number-complexity"><?= co_e('Complexity') ?></label>
+            <label for="custom-number-complexity">Complexity</label>
             <select id="custom-number-complexity" class="form-control" required>
-              <option value="" selected disabled><?= co_e('— Select complexity —') ?></option>
+              <option value="" selected disabled>— Select complexity —</option>
               <?php foreach ($customOrderComplexityOptions as $level => $label): ?>
-                <option value="<?= (int) $level ?>"><?= co_e($label) ?></option>
+                <option value="<?= (int) $level ?>"><?= h($label) ?></option>
               <?php endforeach; ?>
             </select>
           </div>
           <div class="modal-footer">
-            <button type="button" class="btn btn-secondary" data-close-complexity-modal><?= co_e('Cancel') ?></button>
-            <button type="submit" class="btn btn-warning"><?= co_e('Continue') ?></button>
+            <button type="button" class="btn btn-secondary" data-close-complexity-modal>Cancel</button>
+            <button type="submit" class="btn btn-warning">Continue</button>
           </div>
         </form>
       </div>
@@ -4213,25 +4214,25 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
         <a href="<?= h(customOrderBuildUrl(null, ['tab' => $tabKey === 'all' ? null : $tabKey, 'draft_status' => null, 'q' => null, 'custom_order_id' => null, 'edit_item_id' => null], false)) ?>"
           class="custom-status-tab <?= $draftStatusFilter === '' && $tabFilter === $tabKey ? 'active' : '' ?> <?= $tabCount === 0 ? 'is-empty' : 'has-orders' ?>"
           style="--status-color:<?= h($tabColor) ?>;--status-text-color:#fff">
-          <span><?= co_e($tabLabel) ?></span><span class="custom-status-tab-count"><?= $tabCount ?></span>
+          <span><?= h($tabLabel) ?></span><span class="custom-status-tab-count"><?= $tabCount ?></span>
         </a>
       <?php endforeach; ?>
     </div>
     <span class="custom-status-tabs-divider" aria-hidden="true"></span>
     <div class="custom-status-tab-set">
-      <span class="custom-draft-tab-prefix"><?= co_e('Draft status') ?><?= customOrderHelp('draft_queues') ?></span>
+      <span class="custom-draft-tab-prefix">Draft status<?= customOrderHelp('draft_queues') ?></span>
       <?php foreach ($customOrderTabSets[1] as $tabKey): ?>
         <?php $tabMeta = $customOrderTabs[$tabKey] ?? ['label' => $tabKey]; ?>
         <?php $tabLabel = (string) ($tabMeta['label'] ?? $tabKey); ?>
         <?php $tabColor = (string) ($tabMeta['color'] ?? '#17a2b8'); ?>
         <?php $tabCount = (int) ($tabCounts[$tabKey] ?? 0); ?>
         <?php $tabStatuses = !empty($tabMeta['statuses']) && is_array($tabMeta['statuses']) ? $tabMeta['statuses'] : [($tabMeta['status'] ?? '')]; ?>
-        <?php $tabStatusTitle = co_t('Overall status: {statuses}', ['statuses' => implode(', ', array_map(static fn(string $status): string => $statuses[$status] ?? $status, $tabStatuses))]); ?>
+        <?php $tabStatusTitle = 'Overall status: ' . implode(', ', array_filter(array_map(static function ($status): string { return (string) $status; }, $tabStatuses))); ?>
         <a href="<?= h(customOrderBuildUrl(null, ['tab' => $tabKey, 'draft_status' => null, 'q' => null, 'custom_order_id' => null, 'edit_item_id' => null], false)) ?>"
           class="custom-status-tab custom-draft-status-tab <?= $draftStatusFilter === '' && $tabFilter === $tabKey ? 'active' : '' ?> <?= $tabCount === 0 ? 'is-empty' : 'has-orders' ?>"
           style="--draft-color:<?= h($tabColor) ?>;--status-color:<?= h($tabColor) ?>;--status-text-color:#fff"
           title="<?= h($tabStatusTitle) ?>">
-          <span><?= co_e($tabLabel) ?></span><span class="custom-status-tab-count"><?= $tabCount ?></span>
+          <span><?= h($tabLabel) ?></span><span class="custom-status-tab-count"><?= $tabCount ?></span>
         </a>
       <?php endforeach; ?>
     </div>
@@ -4245,7 +4246,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
         <a href="<?= h(customOrderBuildUrl(null, ['tab' => $tabKey, 'draft_status' => null, 'q' => null, 'custom_order_id' => null, 'edit_item_id' => null], false)) ?>"
           class="custom-status-tab <?= $draftStatusFilter === '' && $tabFilter === $tabKey ? 'active' : '' ?> <?= $tabCount === 0 ? 'is-empty' : 'has-orders' ?>"
           style="--status-color:<?= h($tabColor) ?>;--status-text-color:#fff">
-          <span><?= co_e($tabLabel) ?></span><span class="custom-status-tab-count"><?= $tabCount ?></span>
+          <span><?= h($tabLabel) ?></span><span class="custom-status-tab-count"><?= $tabCount ?></span>
         </a>
       <?php endforeach; ?>
     </div>
@@ -4254,26 +4255,26 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
   <div class="custom-orders-filter-toolbar">
     <div class="custom-active-pills">
       <?php if ($customOrdersHasActiveFilters): ?>
-        <span class="text-muted small mr-1" style="white-space:nowrap;"><?= co_e('Filters:') ?></span>
+        <span class="text-muted small mr-1" style="white-space:nowrap;">Filters:</span>
         <?php foreach ($customOrderActiveFilterBadges as $activeFilter): ?>
           <span class="custom-active-filter-pill" title="<?= h((string) $activeFilter['display']) ?>">
-            <span class="pill-label"><?= co_e((string) $activeFilter['label']) ?>:</span>
+            <span class="pill-label"><?= h((string) $activeFilter['label']) ?>:</span>
             <span class="pill-value"><?= h((string) $activeFilter['display']) ?></span>
           </span>
         <?php endforeach; ?>
       <?php else: ?>
-        <span class="text-muted small"><?= co_e('No filters active') ?></span>
+        <span class="text-muted small">No filters active</span>
       <?php endif; ?>
     </div>
     <div class="custom-orders-filter-actions">
       <?php if ($customOrdersCanManage): ?>
         <button type="button" class="btn btn-outline-light btn-sm" data-toggle="modal" data-target="#custom-order-seeds-modal">
-          <i class="fas fa-sort-numeric-up mr-1"></i><?= co_e('Order Seeds') ?>
+          <i class="fas fa-sort-numeric-up mr-1"></i>Order Seeds
         </button>
       <?php endif; ?>
       <button class="btn btn-sm btn-outline-secondary" type="button" data-toggle="collapse"
         data-target="#customOrdersFilterCollapse" aria-expanded="<?= $customOrdersFilterCollapseShow === 'show' ? 'true' : 'false' ?>">
-        <i class="fas fa-filter mr-1"></i><?= co_e('+ Filters') ?>
+        <i class="fas fa-filter mr-1"></i>+ Filters
       </button>
     </div>
   </div>
@@ -4315,78 +4316,78 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
       <div class="filter-panel">
         <div class="filter-grid">
           <div class="form-group mb-1 <?= customOrderFilterActive($difficultyFilter) ?>">
-            <label class="small mb-1"><?= co_e('Difficulty') ?></label>
+            <label class="small mb-1">Difficulty</label>
             <select class="form-control form-control-sm" name="difficulty">
-              <option value=""><?= co_e('-- All --') ?></option>
+              <option value="">-- All --</option>
               <?php foreach ($customOrderComplexityOptions as $level => $label): ?>
-                <option value="<?= (int) $level ?>" <?= $difficultyFilter === (int) $level ? 'selected' : '' ?>><?= co_e($label) ?></option>
+                <option value="<?= (int) $level ?>" <?= $difficultyFilter === (int) $level ? 'selected' : '' ?>><?= h($label) ?></option>
               <?php endforeach; ?>
             </select>
           </div>
           <div class="form-group mb-1 <?= customOrderFilterActive($ownerFilter) ?>">
-            <label class="small mb-1"><?= co_e('Owner') ?></label>
+            <label class="small mb-1">Owner</label>
             <select class="form-control form-control-sm" name="owner">
-              <option value=""><?= co_e('-- All --') ?></option>
+              <option value="">-- All --</option>
               <?php foreach ($customOrderOwnerOptions as $ownerId => $ownerName): ?>
                 <option value="<?= (int) $ownerId ?>" <?= $ownerFilter === (int) $ownerId ? 'selected' : '' ?>><?= h($ownerName) ?></option>
               <?php endforeach; ?>
             </select>
           </div>
           <div class="form-group mb-1 <?= customOrderFilterActive($countryFilter) ?>">
-            <label class="small mb-1"><?= co_e('Country') ?></label>
+            <label class="small mb-1">Country</label>
             <div class="custom-country-select-wrap no-flag">
               <span class="custom-country-flag is-empty" data-country-flag aria-hidden="true"></span>
-              <select name="country" data-country-select data-country-placeholder="<?= co_e('-- All --') ?>" class="form-control form-control-sm custom-country-select">
-                <option value="<?= h($countryFilter) ?>" selected><?= h($countryFilter !== '' ? $countryFilter : co_t('-- All --')) ?></option>
+              <select name="country" data-country-select data-country-placeholder="-- All --" class="form-control form-control-sm custom-country-select">
+                <option value="<?= h($countryFilter) ?>" selected><?= h($countryFilter !== '' ? $countryFilter : '-- All --') ?></option>
               </select>
             </div>
           </div>
           <div class="form-group mb-1 <?= customOrderFilterActive($sourceFilter) ?>">
-            <label class="small mb-1"><?= co_e('Source') ?></label>
+            <label class="small mb-1">Source</label>
             <select class="form-control form-control-sm" name="source">
-              <option value=""><?= co_e('-- All --') ?></option>
+              <option value="">-- All --</option>
               <?php foreach ($customOrderSourceChannels as $sourceChannel): ?>
-                <option value="<?= h($sourceChannel) ?>" <?= $sourceFilter === $sourceChannel ? 'selected' : '' ?>><?= co_e($sourceChannel) ?></option>
+                <option value="<?= h($sourceChannel) ?>" <?= $sourceFilter === $sourceChannel ? 'selected' : '' ?>><?= h($sourceChannel) ?></option>
               <?php endforeach; ?>
             </select>
           </div>
           <div class="form-group mb-1 <?= customOrderFilterActive($paymentFilter) ?>">
-            <label class="small mb-1"><?= co_e('Payment') ?></label>
+            <label class="small mb-1">Payment</label>
             <select class="form-control form-control-sm" name="payment">
-              <option value=""><?= co_e('-- All --') ?></option>
+              <option value="">-- All --</option>
               <?php foreach ($customOrderPaymentMethods as $paymentMethod): ?>
-                <option value="<?= h($paymentMethod) ?>" <?= $paymentFilter === $paymentMethod ? 'selected' : '' ?>><?= co_e($paymentMethod) ?></option>
+                <option value="<?= h($paymentMethod) ?>" <?= $paymentFilter === $paymentMethod ? 'selected' : '' ?>><?= h($paymentMethod) ?></option>
               <?php endforeach; ?>
             </select>
           </div>
           <div class="form-group mb-1 <?= customOrderFilterActive($shippingFilter) ?>">
-            <label class="small mb-1"><?= co_e('Shipping') ?></label>
+            <label class="small mb-1">Shipping</label>
             <select class="form-control form-control-sm" name="shipping">
-              <option value=""><?= co_e('-- All --') ?></option>
+              <option value="">-- All --</option>
               <?php foreach ($customOrderShippingMethods as $shippingMethod): ?>
-                <option value="<?= h($shippingMethod) ?>" <?= $shippingFilter === $shippingMethod ? 'selected' : '' ?>><?= co_e($shippingMethod) ?></option>
+                <option value="<?= h($shippingMethod) ?>" <?= $shippingFilter === $shippingMethod ? 'selected' : '' ?>><?= h($shippingMethod) ?></option>
               <?php endforeach; ?>
             </select>
           </div>
           <div class="form-group mb-1 <?= customOrderFilterActive($itemTypeFilter) ?>">
-            <label class="small mb-1"><?= co_e('Product Type') ?></label>
+            <label class="small mb-1">Product Type</label>
             <select class="form-control form-control-sm" name="item_type">
-              <option value=""><?= co_e('-- All --') ?></option>
+              <option value="">-- All --</option>
               <?php foreach ($allowedTypes as $code => $label): ?>
-                <option value="<?= h($code) ?>" <?= $itemTypeFilter === $code ? 'selected' : '' ?>><?= co_e($label) ?></option>
+                <option value="<?= h($code) ?>" <?= $itemTypeFilter === $code ? 'selected' : '' ?>><?= h($label) ?></option>
               <?php endforeach; ?>
             </select>
           </div>
           <div class="form-group mb-1 filter-search <?= customOrderFilterActive($query) ?>">
-            <label class="small mb-1"><?= co_e('Search') ?><?= customOrderHelp('search') ?></label>
-            <input type="text" name="q" class="form-control form-control-sm" value="<?= h($query) ?>" placeholder="<?= co_e('Lead no., order no., email, name, company, company ID, phone, nick') ?>">
+            <label class="small mb-1">Search<?= customOrderHelp('search') ?></label>
+            <input type="text" name="q" class="form-control form-control-sm" value="<?= h($query) ?>" placeholder="Lead no., order no., email, name, company, company ID, phone, nick">
           </div>
           <div class="form-group mb-1 <?= customOrderFilterActive($dateFromFilter) ?>">
-            <label class="small mb-1"><?= co_e('Updated From') ?></label>
+            <label class="small mb-1">Updated From</label>
             <input type="date" class="form-control form-control-sm" name="date_from" value="<?= h($dateFromFilter) ?>">
           </div>
           <div class="form-group mb-1 <?= customOrderFilterActive($dateToFilter) ?>">
-            <label class="small mb-1"><?= co_e('Updated To') ?></label>
+            <label class="small mb-1">Updated To</label>
             <input type="date" class="form-control form-control-sm" name="date_to" value="<?= h($dateToFilter) ?>">
           </div>
         </div>
@@ -4407,8 +4408,8 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
         ], false);
         ?>
         <div class="custom-orders-filter-submit-row">
-          <a class="btn btn-secondary btn-sm" href="<?= h($customOrdersFilterResetUrl) ?>"><i class="fas fa-times mr-1"></i><?= co_e('Reset filters') ?></a>
-          <button type="submit" class="btn btn-primary btn-sm"><i class="fas fa-filter mr-1"></i><?= co_e('Apply filters') ?></button>
+          <a class="btn btn-secondary btn-sm" href="<?= h($customOrdersFilterResetUrl) ?>"><i class="fas fa-times mr-1"></i>Reset filters</a>
+          <button type="submit" class="btn btn-primary btn-sm"><i class="fas fa-filter mr-1"></i>Apply filters</button>
         </div>
       </div>
     </form>
@@ -4423,47 +4424,48 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
           <?php if ($draftStatusFilter !== ''): ?><input type="hidden" name="draft_status" value="<?= h($draftStatusFilter) ?>"><?php endif; ?>
           <?php if ($customOrderHelpOverride !== ''): ?><input type="hidden" name="help_lang" value="<?= h($customOrderHelpOverride) ?>"><?php endif; ?>
           <div class="form-group">
-            <label><?= co_e('Search') ?><?= customOrderHelp('search') ?></label>
+            <label>Search<?= customOrderHelp('search') ?></label>
             <input type="text" name="q" class="form-control form-control-sm" value="<?= h($query) ?>"
-              placeholder="<?= co_e('Lead no., order no., email, name, company, company ID, phone, nick') ?>">
+              placeholder="Lead no., order no., email, name, company, company ID, phone, nick">
           </div>
-          <button type="submit" class="btn btn-primary btn-sm"><?= co_e('Filter') ?></button>
+          <button type="submit" class="btn btn-primary btn-sm">Filter</button>
         </form>
 
-        <div class="custom-order-section-title"><?= co_e('Order Seeds') ?></div>
+        <div class="custom-order-section-title">Order Seeds</div>
         <form method="post" action="scripts/custom_orders/update_sequences.php" class="mb-3">
           <input type="hidden" name="custom_order_id" value="<?= (int) $selectedOrderId ?>">
           <div class="custom-form-grid-4">
-            <div><label><?= co_e('SO next seed') ?><?= customOrderHelp('seq_so') ?></label><input type="number" name="seq_so"
+            <div><label>SO next seed<?= customOrderHelp('seq_so') ?></label><input type="number" name="seq_so"
                 class="form-control form-control-sm" value="<?= (int) $sequences['SO'] ?>"></div>
-            <div><label><?= co_e('GO next seed') ?><?= customOrderHelp('seq_go') ?></label><input type="number" name="seq_go"
+            <div><label>GO next seed<?= customOrderHelp('seq_go') ?></label><input type="number" name="seq_go"
                 class="form-control form-control-sm" value="<?= (int) $sequences['GO'] ?>"></div>
-            <div><label><?= co_e('SC next seed') ?><?= customOrderHelp('seq_sc') ?></label><input type="number" name="seq_sc"
+            <div><label>SC next seed<?= customOrderHelp('seq_sc') ?></label><input type="number" name="seq_sc"
                 class="form-control form-control-sm" value="<?= (int) $sequences['SC'] ?>"></div>
-            <div class="d-flex align-items-end"><button type="submit" class="btn btn-outline-light btn-sm w-100"><?= co_e('Save Seeds') ?></button></div>
+            <div class="d-flex align-items-end"><button type="submit" class="btn btn-outline-light btn-sm w-100">Save
+                Seeds</button></div>
           </div>
         </form>
 
         <?php if ($selectedOrder): ?>
           <a href="<?= h(customOrderBuildUrl(null, ['custom_order_id' => null, 'edit_item_id' => null], false)) ?>"
-            class="btn btn-outline-light btn-sm btn-block mb-3"><?= co_e('Back To Orders List') ?></a>
-          <div class="custom-order-section-title"><?= co_e('Customer Context') ?></div>
+            class="btn btn-outline-light btn-sm btn-block mb-3">Back To Orders List</a>
+          <div class="custom-order-section-title">Customer Context</div>
           <div class="custom-field-cluster mb-3">
             <div class="custom-summary-list">
-              <div class="custom-summary-row"><strong><?= co_e('Customer') ?></strong><span><?= h(customOrderCustomerDisplay($selectedOrder)) ?></span></div>
-              <div class="custom-summary-row"><strong><?= co_e('Handle') ?></strong><span><?= h($selectedOrder['social_handle'] ?: '-') ?></span></div>
-              <div class="custom-summary-row"><strong><?= co_e('Email') ?></strong><span><?= h(customOrdersContactValue($selectedOrder, 'email') ?: '-') ?></span></div>
-              <div class="custom-summary-row"><strong><?= co_e('Phone') ?></strong><span><?= h(customOrdersContactValue($selectedOrder, 'phone') ?: '-') ?></span></div>
-              <div class="custom-summary-row"><strong><?= co_e('Country') ?></strong><span><?= h($selectedOrder['shipping_country'] ?: $selectedOrder['customer_country'] ?: $selectedOrder['billing_country'] ?: '-') ?></span></div>
+              <div class="custom-summary-row"><strong>Customer</strong><span><?= h(customOrderCustomerDisplay($selectedOrder)) ?></span></div>
+              <div class="custom-summary-row"><strong>Handle</strong><span><?= h($selectedOrder['social_handle'] ?: '-') ?></span></div>
+              <div class="custom-summary-row"><strong>Email</strong><span><?= h(customOrdersContactValue($selectedOrder, 'email') ?: '-') ?></span></div>
+              <div class="custom-summary-row"><strong>Phone</strong><span><?= h(customOrdersContactValue($selectedOrder, 'phone') ?: '-') ?></span></div>
+              <div class="custom-summary-row"><strong>Country</strong><span><?= h($selectedOrder['shipping_country'] ?: $selectedOrder['customer_country'] ?: $selectedOrder['billing_country'] ?: '-') ?></span></div>
             </div>
           </div>
 
-          <div class="custom-order-section-title"><?= co_e('Lead Actions') ?></div>
+          <div class="custom-order-section-title">Lead Actions</div>
           <div class="custom-field-cluster mb-3">
             <div class="custom-summary-list mb-3">
-              <div class="custom-summary-row"><strong><?= co_e('Internal') ?></strong><span><?= h($selectedOrder['internal_code']) ?></span></div>
-              <div class="custom-summary-row"><strong><?= co_e('Official') ?></strong><span><?= h($selectedOrder['official_order_number'] ?: co_t('Not assigned')) ?></span></div>
-              <div class="custom-summary-row"><strong><?= co_e('Owner') ?></strong><span><?= h($selectedOrder['owner_name'] ?: co_t('Unassigned')) ?></span></div>
+              <div class="custom-summary-row"><strong>Internal</strong><span><?= h($selectedOrder['internal_code']) ?></span></div>
+              <div class="custom-summary-row"><strong>Official</strong><span><?= h($selectedOrder['official_order_number'] ?: 'Not assigned') ?></span></div>
+              <div class="custom-summary-row"><strong>Owner</strong><span><?= h($selectedOrder['owner_name'] ?: 'Unassigned') ?></span></div>
             </div>
             <form method="post" action="scripts/custom_orders/assign_owner.php" class="mb-2">
               <input type="hidden" name="custom_order_id" value="<?= (int) $selectedOrder['id'] ?>">
@@ -4474,23 +4476,23 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                     <option value="<?= (int) $employee['id'] ?>" <?= (int) ($selectedOrder['owner_employee_id'] ?? 0) === (int) $employee['id'] ? 'selected' : '' ?>><?= h($employeeName) ?></option>
                   <?php endforeach; ?>
                 </select>
-                <div class="input-group-append"><button type="submit" class="btn btn-info"><?= co_e('Assign') ?></button></div>
+                <div class="input-group-append"><button type="submit" class="btn btn-info">Assign</button></div>
               </div>
             </form>
             <?php if (trim((string) ($selectedOrder['official_order_number'] ?? '')) === '' && (int) ($selectedOrder['production_order_id'] ?? 0) <= 0): ?>
               <button type="button" class="btn btn-warning btn-sm btn-block mb-2 custom-assign-official-number-btn" data-custom-order-id="<?= (int) $selectedOrder['id'] ?>" data-complexity-level="<?= customOrdersComplexityLevel($selectedOrder['complexity_level'] ?? null) ?>">
-                <?= co_e('Official No.') ?>
+                Official No.
               </button>
             <?php endif; ?>
             <form method="post" action="scripts/custom_orders/export_order.php" class="mb-2 custom-export-production-form" data-export-missing-fields="<?= h($customOrderExportMissingFieldsJson) ?>" data-export-order-number="<?= h((string) ($selectedOrder['official_order_number'] ?: $selectedOrder['internal_code'])) ?>" data-export-total="<?= h(number_format((float) ($selectedOrder['summary']['gross_total'] ?? 0), 2, '.', '')) ?>" data-export-currency="<?= h((string) ($selectedOrder['currency'] ?: 'EUR')) ?>">
               <input type="hidden" name="custom_order_id" value="<?= (int) $selectedOrder['id'] ?>">
-              <button type="submit" class="btn btn-primary btn-sm btn-block" <?= (int) ($selectedOrder['production_order_id'] ?? 0) > 0 ? 'disabled' : '' ?>><?= co_e('Export To Production') ?></button>
+              <button type="submit" class="btn btn-primary btn-sm btn-block" <?= (int) ($selectedOrder['production_order_id'] ?? 0) > 0 ? 'disabled' : '' ?>>Export To Production</button>
             </form>
             <?php if ((int) ($selectedOrder['production_order_id'] ?? 0) > 0): ?>
-              <a class="btn btn-outline-success btn-sm btn-block" href="index.php?page=orders&q=<?= urlencode((string) $selectedOrder['official_order_number']) ?>"><?= co_e('Open Production Order') ?></a>
+              <a class="btn btn-outline-success btn-sm btn-block" href="index.php?page=orders&q=<?= urlencode((string) $selectedOrder['official_order_number']) ?>">Open Production Order</a>
             <?php endif; ?>
           </div>
-          <div class="custom-order-section-title"><?= co_e('Related Orders') ?></div>
+          <div class="custom-order-section-title">Related Orders</div>
           <div style="max-height: 46vh; overflow:auto;">
             <?php foreach ($relatedOrders as $row): ?>
               <?php $isActive = (int) $row['id'] === $selectedOrderId; ?>
@@ -4503,33 +4505,33 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                 </div>
                 <div><?= h(customOrderCustomerDisplay($row)) ?></div>
                 <div class="custom-order-meta">
-                  <?= co_e('Owner') ?> <?= h($row['owner_name'] ?: '-') ?> <?= co_e('| Updated') ?> <?= h(date('d.m.Y H:i', strtotime((string) $row['updated_at']))) ?>
+                  Owner <?= h($row['owner_name'] ?: '-') ?> | Updated <?= h(date('d.m.Y H:i', strtotime((string) $row['updated_at']))) ?>
                 </div>
                 <div class="custom-order-meta">
-                  <?= co_e('Items') ?> <?= (int) $row['item_count'] ?> <?= co_e('| Total') ?>
+                  Items <?= (int) $row['item_count'] ?> | Total
                   <?= number_format((float) (($row['item_total'] ?? 0) + ($row['shipping_price'] ?? 0) + ($row['customs_ddp_amount'] ?? 0)), 2) ?>
                   <?= h($row['currency'] ?: '') ?>
                 </div>
               </a>
             <?php endforeach; ?>
             <?php if (!$relatedOrders): ?>
-              <div class="text-muted"><?= co_e('No related orders found for this customer yet.') ?></div>
+              <div class="text-muted">No related orders found for this customer yet.</div>
             <?php endif; ?>
           </div>
         <?php else: ?>
-          <div class="custom-order-section-title"><?= co_e('Workspace Mode') ?></div>
+          <div class="custom-order-section-title">Workspace Mode</div>
           <div class="custom-field-cluster">
-            <div class="text-muted small mb-2"><?= co_e('List view is now the default landing mode for browsing all leads.') ?></div>
+            <div class="text-muted small mb-2">List view is now the default landing mode for browsing all leads.</div>
             <div class="custom-summary-list">
-              <div class="custom-summary-row"><strong><?= co_e('Filtered rows') ?></strong><span><?= count($listRows) ?></span></div>
+              <div class="custom-summary-row"><strong>Filtered rows</strong><span><?= count($listRows) ?></span></div>
               <?php
-              $activeCustomOrderScope = co_t((string) ($customOrderTabs[$tabFilter]['label'] ?? 'All'));
+              $activeCustomOrderScope = (string) ($customOrderTabs[$tabFilter]['label'] ?? 'All');
               if ($draftStatusFilter !== '') {
-                $activeCustomOrderScope = co_t('Draft items: {status}', ['status' => co_t((string) ($draftStatusDefinitions[$draftStatusFilter]['label'] ?? $draftStatusFilter))]);
+                $activeCustomOrderScope = 'Draft items: ' . (string) ($draftStatusDefinitions[$draftStatusFilter]['label'] ?? $draftStatusFilter);
               }
               ?>
-              <div class="custom-summary-row"><strong><?= co_e('Status scope') ?></strong><span><?= h($activeCustomOrderScope) ?></span></div>
-              <div class="custom-summary-row"><strong><?= co_e('Search') ?></strong><span><?= h($query !== '' ? $query : co_t('None')) ?></span></div>
+              <div class="custom-summary-row"><strong>Status scope</strong><span><?= h($activeCustomOrderScope) ?></span></div>
+              <div class="custom-summary-row"><strong>Search</strong><span><?= h($query !== '' ? $query : 'None') ?></span></div>
             </div>
           </div>
         <?php endif; ?>
@@ -4537,30 +4539,30 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
     </div>
 
     <!-- CUSTOM_ORDER_DETAIL_START -->
-    <div lang="<?= $customOrdersLocale ?>">
+    <div>
       <?php if (!$selectedOrder): ?>
         <div class="custom-orders-panel">
           <div class="panel-body">
             <div class="d-flex justify-content-between align-items-center mb-3">
-              <div class="custom-order-section-title mb-0"><?= co_e('Orders List') ?></div>
-              <div class="text-muted small"><?= co_e('Showing up to 300 latest matching rows,') ?> <?= co_e($customOrdersUseOfficialNumberAssignedOrder ? 'oldest number assignments first' : 'oldest creations first') ?></div>
+              <div class="custom-order-section-title mb-0">Orders List</div>
+              <div class="text-muted small">Showing up to 300 latest matching rows, <?= $customOrdersUseOfficialNumberAssignedOrder ? 'oldest number assignments first' : 'oldest creations first' ?></div>
             </div>
             <div class="table-responsive custom-orders-list-table-wrap">
               <table id="customOrdersTable" class="table table-sm table-dark table-striped custom-mini-table mb-0">
                 <thead>
                   <tr>
-                    <th><?= co_e('Official / Internal') ?><?= customOrderHelp('list_order_number') ?></th>
-                    <th><?= co_e('Customer') ?><?= customOrderHelp('list_customer') ?></th>
-                    <th><?= co_e('Nick') ?><?= customOrderHelp('list_nick') ?></th>
-                    <th><?= co_e('Country') ?><?= customOrderHelp('list_country') ?></th>
-                    <th class="text-center"><?= co_e('Status') ?><?= customOrderHelp('status') ?></th>
-                    <th class="text-center"><?= co_e('Complexity') ?><?= customOrderHelp('complexity_level') ?></th>
-                    <th class="text-center"><?= co_e('Traffic') ?><?= customOrderHelp('list_traffic') ?></th>
-                    <th class="text-center"><?= co_e('Assigned') ?></th>
-                    <th><?= co_e('Owner') ?><?= customOrderHelp('list_owner') ?></th>
-                    <th><?= co_e('Items') ?><?= customOrderHelp('list_items') ?></th>
-                    <th><?= co_e('Total') ?><?= customOrderHelp('list_total') ?></th>
-                    <th><?= co_e('Updated') ?><?= customOrderHelp('list_updated') ?></th>
+                    <th>Official / Internal<?= customOrderHelp('list_order_number') ?></th>
+                    <th>Customer<?= customOrderHelp('list_customer') ?></th>
+                    <th>Nick<?= customOrderHelp('list_nick') ?></th>
+                    <th>Country<?= customOrderHelp('list_country') ?></th>
+                    <th class="text-center">Status<?= customOrderHelp('status') ?></th>
+                    <th class="text-center">Complexity<?= customOrderHelp('complexity_level') ?></th>
+                    <th class="text-center">Traffic<?= customOrderHelp('list_traffic') ?></th>
+                    <th class="text-center">Assigned</th>
+                    <th>Owner<?= customOrderHelp('list_owner') ?></th>
+                    <th>Items<?= customOrderHelp('list_items') ?></th>
+                    <th>Total<?= customOrderHelp('list_total') ?></th>
+                    <th>Updated<?= customOrderHelp('list_updated') ?></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -4573,7 +4575,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                       : (string) ($row['created_at'] ?? '');
                     $rowDayTime = $rowListDate !== '' ? strtotime($rowListDate) : false;
                     $rowDayKey = $rowDayTime !== false ? date('Y-m-d', $rowDayTime) : 'unknown';
-                    $rowDayLabel = $rowDayTime !== false ? date('d.m.Y', $rowDayTime) : co_t('Unknown date');
+                    $rowDayLabel = $rowDayTime !== false ? date('d.m.Y', $rowDayTime) : 'Unknown date';
                     ?>
                     <?php if ($rowDayKey !== $customOrdersPreviousListDay): ?>
                       <?php $customOrdersPreviousListDay = $rowDayKey; ?>
@@ -4584,7 +4586,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                     <tr class="custom-order-table-row" data-order-id="<?= (int) $row['id'] ?>" data-href="<?= h($rowUrl) ?>">
                       <td>
                         <div><strong data-custom-order-number-label><?= h($row['official_order_number'] ?: $row['internal_code']) ?></strong></div>
-                        <div class="custom-order-meta" data-custom-order-number-meta><?= h($row['official_order_number'] ? $row['internal_code'] : co_t('No official number yet')) ?></div>
+                        <div class="custom-order-meta" data-custom-order-number-meta><?= h($row['official_order_number'] ? $row['internal_code'] : 'No official number yet') ?></div>
                       </td>
                       <td><?= h(customOrderCustomerDisplay($row)) ?></td>
                       <td><?= h($row['social_handle'] ?: '-') ?></td>
@@ -4610,11 +4612,11 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                         <span class="custom-inline-status<?= $rowStatusCanEdit ? ' is-editable' : '' ?>" data-custom-inline-status-cell data-order-id="<?= (int) $row['id'] ?>">
                           <span class="custom-inline-status-label" data-custom-inline-status-label><?= h($rowStatusLabel) ?></span>
                           <?php if ($rowStatusCanEdit): ?>
-                            <span class="custom-inline-status-picker" title="<?= co_e('Change status') ?>">
-                              <select class="custom-inline-status-select" data-custom-inline-status-select data-order-id="<?= (int) $row['id'] ?>" data-current-status="<?= h($rowStatus) ?>" data-needs-official-number="<?= trim((string) ($row['official_order_number'] ?? '')) === '' ? '1' : '0' ?>" data-complexity-level="<?= customOrdersComplexityLevel($row['complexity_level'] ?? null) ?>" aria-label="<?= co_e('Change status for {order}', ['order' => $row['official_order_number'] ?: $row['internal_code']]) ?>">
+                            <span class="custom-inline-status-picker" title="Change status">
+                              <select class="custom-inline-status-select" data-custom-inline-status-select data-order-id="<?= (int) $row['id'] ?>" data-current-status="<?= h($rowStatus) ?>" data-needs-official-number="<?= trim((string) ($row['official_order_number'] ?? '')) === '' ? '1' : '0' ?>" data-complexity-level="<?= customOrdersComplexityLevel($row['complexity_level'] ?? null) ?>" aria-label="Change status for <?= h($row['official_order_number'] ?: $row['internal_code']) ?>">
                                 <?php foreach ($customOrderStatusChoices as $code => $label): ?>
                                   <?php $statusOptionDisabled = !$customOrdersCanManage && isset($customOrderCustomerServiceOnlyStatusCodes[$code]); ?>
-                                  <option value="<?= h($code) ?>" <?= $rowStatus === $code ? 'selected' : '' ?> <?= $statusOptionDisabled ? 'disabled' : '' ?>><?= co_e($label) ?></option>
+                                  <option value="<?= h($code) ?>" <?= $rowStatus === $code ? 'selected' : '' ?> <?= $statusOptionDisabled ? 'disabled' : '' ?>><?= h($label) ?></option>
                                 <?php endforeach; ?>
                                 <?php if ($rowStatus !== '' && !isset($customOrderStatusChoices[$rowStatus])): ?>
                                   <option value="<?= h($rowStatus) ?>" selected disabled><?= h($rowStatusLabel) ?></option>
@@ -4694,12 +4696,12 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                                 $rowTrafficBadgeStyle .= 'background-color:#dc3545;border-color:#dc3545;color:#fff;';
                               }
 
-                              $rowTrafficTitle = $rowTrafficType . ' - ' . co_t($rowTrafficLabel);
+                              $rowTrafficTitle = $rowTrafficType . ' - ' . $rowTrafficLabel;
                               if ($rowTrafficDepartmentStatus !== '' && $rowTrafficState !== '') {
-                                $rowTrafficTitle .= ' (' . co_t(ucfirst(strtolower($rowTrafficState))) . ')';
+                                $rowTrafficTitle .= ' (' . ucfirst(strtolower($rowTrafficState)) . ')';
                               }
                               if (isset($rowTrafficMissingTypes[$rowTrafficType])) {
-                                $rowTrafficTitle .= ' | ' . co_t('Item exists in Custom Order but is not synchronized to Production Order');
+                                $rowTrafficTitle .= ' | Item exists in Custom Order but is not synchronized to Production Order';
                               }
                               ?>
                               <span class="badge mr-1 custom-order-traffic-badge" style="<?= $rowTrafficBadgeStyle ?>" title="<?= h($rowTrafficTitle) ?>" aria-label="<?= h($rowTrafficTitle) ?>"><?= h($rowTrafficType) ?></span>
@@ -4720,7 +4722,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                             <span class="custom-order-traffic-badges d-inline-flex justify-content-center flex-wrap" style="gap:4px;">
                               <?php foreach (['G', 'F', 'P', 'S'] as $rowTrafficType): ?>
                                 <?php if (!isset($rowUnexportedTrafficTypes[$rowTrafficType])) continue; ?>
-                                <span class="custom-order-traffic-placeholder" title="<?= co_e('{type} - not exported yet', ['type' => $rowTrafficType]) ?>" aria-label="<?= co_e('{type} - not exported yet', ['type' => $rowTrafficType]) ?>"><?= h($rowTrafficType) ?></span>
+                                <span class="custom-order-traffic-placeholder" title="<?= h($rowTrafficType . ' - not exported yet') ?>" aria-label="<?= h($rowTrafficType . ' - not exported yet') ?>"><?= h($rowTrafficType) ?></span>
                               <?php endforeach; ?>
                             </span>
                           <?php else: ?>
@@ -4746,9 +4748,9 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                         $rowOwnerInitials = mb_substr($rowOwnerInitials, 0, 2);
                         ?>
                         <?php if ($rowOwnerPhoto !== ''): ?>
-                          <img src="images/<?= h($rowOwnerPhoto) ?>" class="custom-order-owner-avatar" alt="<?= h($rowOwnerName ?: co_t('Owner')) ?>" title="<?= h($rowOwnerName ?: co_t('Owner')) ?>">
+                          <img src="images/<?= h($rowOwnerPhoto) ?>" class="custom-order-owner-avatar" alt="<?= h($rowOwnerName ?: 'Owner') ?>" title="<?= h($rowOwnerName ?: 'Owner') ?>">
                         <?php else: ?>
-                          <span class="custom-order-owner-avatar" title="<?= h($rowOwnerName !== '' ? $rowOwnerName : co_t('Unassigned')) ?>"><?= h($rowOwnerInitials !== '' ? $rowOwnerInitials : '-') ?></span>
+                          <span class="custom-order-owner-avatar" title="<?= h($rowOwnerName !== '' ? $rowOwnerName : 'Unassigned') ?>"><?= h($rowOwnerInitials !== '' ? $rowOwnerInitials : '-') ?></span>
                         <?php endif; ?>
                       </td>
                       <td><?= (int) $row['item_count'] ?></td>
@@ -4761,7 +4763,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                   <?php endforeach; ?>
                   <?php if (!$listRows): ?>
                     <tr>
-                      <td colspan="12" class="text-muted"><?= co_e('No custom orders found for the current filter.') ?></td>
+                      <td colspan="12" class="text-muted">No custom orders found for the current filter.</td>
                     </tr>
                   <?php endif; ?>
                 </tbody>
@@ -4835,7 +4837,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
               <span class="custom-official-number-editor" data-official-number-editor>
                 <b class="btn-copy-inline custom-official-number-display" data-copy="<?= h($customDisplayNumber) ?>" style="cursor:pointer;">#<?= h($customDisplayNumber) ?></b>
                 <?php if ($customOfficialNumberEditable): ?>
-                  <button type="button" class="btn btn-outline-light btn-sm custom-official-number-edit-btn" data-official-number-toggle title="<?= co_e('Edit official number') ?>" aria-label="<?= co_e('Edit official number') ?>">
+                  <button type="button" class="btn btn-outline-light btn-sm custom-official-number-edit-btn" data-official-number-toggle title="Edit official number" aria-label="Edit official number">
                     <i class="fas fa-pencil-alt" aria-hidden="true"></i>
                   </button>
                   <input type="text" name="official_order_number" form="custom-twin-header-form-<?= (int) $selectedOrder['id'] ?>" class="form-control form-control-sm custom-official-number-input" value="<?= h($customOfficialNumber) ?>" placeholder="SO00000" maxlength="40" required hidden>
@@ -4843,38 +4845,38 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
               </span>
               <?php if ($customOrdersCanManage): ?>
                 <button type="submit" form="custom-twin-header-form-<?= (int) $selectedOrder['id'] ?>" class="btn btn-warning btn-sm">
-                  <i class="fas fa-save mr-1"></i><?= co_e('Save changes') ?>
+                  <i class="fas fa-save mr-1"></i>Save changes
                 </button>
               <?php endif; ?>
               <?php if ($customOrdersCanManage && trim((string) ($selectedOrder['official_order_number'] ?? '')) === '' && !$customOfficialNumberLocked): ?>
-                <button type="button" class="btn btn-outline-warning btn-sm custom-assign-official-number-btn" data-custom-order-id="<?= (int) $selectedOrder['id'] ?>" data-complexity-level="<?= $currentComplexityLevel ?>" title="<?= co_e('Choose an official number') ?>">
-                  <i class="fas fa-hashtag mr-1"></i><?= co_e('Assign Number') ?>
+                <button type="button" class="btn btn-outline-warning btn-sm custom-assign-official-number-btn" data-custom-order-id="<?= (int) $selectedOrder['id'] ?>" data-complexity-level="<?= $currentComplexityLevel ?>" title="Choose an official number">
+                  <i class="fas fa-hashtag mr-1"></i>Assign Number
                 </button>
               <?php elseif ($customOrdersCanManage && (int) ($selectedOrder['production_order_id'] ?? 0) <= 0): ?>
                 <form method="post" action="scripts/custom_orders/export_order.php" class="mb-0 custom-export-production-form" data-export-missing-fields="<?= h($customOrderExportMissingFieldsJson) ?>" data-export-order-number="<?= h((string) ($selectedOrder['official_order_number'] ?: $selectedOrder['internal_code'])) ?>" data-export-total="<?= h(number_format((float) ($summary['gross_total'] ?? 0), 2, '.', '')) ?>" data-export-currency="<?= h((string) ($selectedOrder['currency'] ?: 'EUR')) ?>">
                   <input type="hidden" name="custom_order_id" value="<?= (int) $selectedOrder['id'] ?>">
                   <button type="submit" class="btn btn-primary btn-sm">
-                    <i class="fas fa-industry mr-1"></i><?= co_e('Export To Production') ?>
+                    <i class="fas fa-industry mr-1"></i>Export To Production
                   </button>
                 </form>
               <?php elseif ((int) ($selectedOrder['production_order_id'] ?? 0) > 0): ?>
                 <a class="btn btn-outline-success btn-sm" href="index.php?page=orders&amp;q=<?= urlencode((string) $selectedOrder['official_order_number']) ?>#order-<?= (int) $selectedOrder['production_order_id'] ?>">
-                  <i class="fas fa-external-link-alt mr-1"></i><?= co_e('Open Production #') ?><?= (int) $selectedOrder['production_order_id'] ?>
+                  <i class="fas fa-external-link-alt mr-1"></i>Open Production #<?= (int) $selectedOrder['production_order_id'] ?>
                 </a>
               <?php endif; ?>
               <?php if ($customOrdersCanManage): ?>
-                <form method="post" action="scripts/custom_orders/duplicate_order.php" class="d-inline-flex align-items-center mb-0" <?= $currentComplexityLevel === 0 ? 'data-number-complexity-required="1"' : '' ?> onsubmit="return confirm(<?= h(json_encode(co_t('This will create a duplicate custom order with the next SO number. Continue?'), JSON_UNESCAPED_UNICODE)) ?>);">
+                <form method="post" action="scripts/custom_orders/duplicate_order.php" class="d-inline-flex align-items-center mb-0" <?= $currentComplexityLevel === 0 ? 'data-number-complexity-required="1"' : '' ?> onsubmit="return confirm('This will create a duplicate custom order with the next SO number. Continue?');">
                   <input type="hidden" name="custom_order_id" value="<?= (int) $selectedOrder['id'] ?>">
-                  <button type="submit" class="btn btn-outline-light btn-sm" title="<?= co_e('Duplicate custom order') ?>">
-                    <i class="fas fa-copy mr-1"></i><?= co_e('Duplicate Order') ?>
+                  <button type="submit" class="btn btn-outline-light btn-sm" title="Duplicate custom order">
+                    <i class="fas fa-copy mr-1"></i>Duplicate Order
                   </button>
                 </form>
               <?php endif; ?>
               <?php if ($customOrdersCanManage && !$customOfficialNumberLocked): ?>
-                <form method="post" action="scripts/custom_orders/delete_order.php" class="d-inline-flex align-items-center mb-0" onsubmit="return confirm(<?= h(json_encode(co_t('Delete this custom order? This cannot be undone.'), JSON_UNESCAPED_UNICODE)) ?>);">
+                <form method="post" action="scripts/custom_orders/delete_order.php" class="d-inline-flex align-items-center mb-0" onsubmit="return confirm('Delete this custom order? This cannot be undone.');">
                   <input type="hidden" name="custom_order_id" value="<?= (int) $selectedOrder['id'] ?>">
-                  <button type="submit" class="btn btn-outline-danger btn-sm" title="<?= co_e('Delete custom order') ?>">
-                    <i class="fas fa-trash-alt mr-1"></i><?= co_e('Delete') ?>
+                  <button type="submit" class="btn btn-outline-danger btn-sm" title="Delete custom order">
+                    <i class="fas fa-trash-alt mr-1"></i>Delete
                   </button>
                 </form>
               <?php endif; ?>
@@ -4888,12 +4890,12 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
               $customOwnerName = trim((string) ($selectedOrder['owner_name'] ?? ''));
               ?>
               <?php if ($customOrdersCanManage): ?>
-                <form method="post" action="scripts/custom_orders/assign_owner.php" class="custom-owner-header-form mb-0" title="<?= co_e('Lead owner') ?>">
+                <form method="post" action="scripts/custom_orders/assign_owner.php" class="custom-owner-header-form mb-0" title="Lead owner">
                   <input type="hidden" name="custom_order_id" value="<?= (int) $selectedOrder['id'] ?>">
-                  <label class="sr-only" for="custom-owner-header-<?= (int) $selectedOrder['id'] ?>"><?= co_e('Owner') ?></label>
-                  <select id="custom-owner-header-<?= (int) $selectedOrder['id'] ?>" name="owner_employee_id" class="form-control form-control-sm custom-owner-header-control<?= customOrderInvalid($invalidFields, 'owner') ?>" aria-label="<?= co_e('Lead owner') ?>">
+                  <label class="sr-only" for="custom-owner-header-<?= (int) $selectedOrder['id'] ?>">Owner</label>
+                  <select id="custom-owner-header-<?= (int) $selectedOrder['id'] ?>" name="owner_employee_id" class="form-control form-control-sm custom-owner-header-control<?= customOrderInvalid($invalidFields, 'owner') ?>" aria-label="Lead owner">
                     <?php if ($customOwnerEmployeeId > 0 && !isset($customOrderOwnerOptions[$customOwnerEmployeeId])): ?>
-                      <option value="<?= $customOwnerEmployeeId ?>" selected><?= h(co_t('{name} (inactive)', ['name' => $customOwnerName !== '' ? $customOwnerName : co_t('Employee #{id}', ['id' => $customOwnerEmployeeId])])) ?></option>
+                      <option value="<?= $customOwnerEmployeeId ?>" selected><?= h(($customOwnerName !== '' ? $customOwnerName : ('Employee #' . $customOwnerEmployeeId)) . ' (inactive)') ?></option>
                     <?php endif; ?>
                     <?php foreach ($assignableEmployees as $employee): ?>
                       <?php
@@ -4906,45 +4908,45 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                       <option value="<?= $ownerOptionId ?>" <?= $customOwnerEmployeeId === $ownerOptionId ? 'selected' : '' ?>><?= h($ownerOptionName) ?></option>
                     <?php endforeach; ?>
                   </select>
-                  <button type="submit" class="btn btn-outline-info btn-sm custom-owner-header-save" title="<?= co_e('Change owner') ?>" aria-label="<?= co_e('Change owner') ?>">
+                  <button type="submit" class="btn btn-outline-info btn-sm custom-owner-header-save" title="Change owner" aria-label="Change owner">
                     <i class="fas fa-user-tag" aria-hidden="true"></i>
                   </button>
                 </form>
               <?php else: ?>
-                <span class="badge badge-secondary custom-owner-header-badge" title="<?= co_e('Lead owner') ?>">
-                  <i class="fas fa-user-tag mr-1" aria-hidden="true"></i><?= h($customOwnerName !== '' ? $customOwnerName : co_t('Unassigned')) ?>
+                <span class="badge badge-secondary custom-owner-header-badge" title="Lead owner">
+                  <i class="fas fa-user-tag mr-1" aria-hidden="true"></i><?= h($customOwnerName !== '' ? $customOwnerName : 'Unassigned') ?>
                 </span>
               <?php endif; ?>
-              <select name="complexity_level" form="<?= h($complexityFormId) ?>" class="form-control form-control-sm custom-complexity-control" title="<?= co_e('Complexity Level') ?>" aria-label="<?= co_e('Complexity Level') ?>" <?= $customExportDisabled ?> <?= $customOrdersCanManage || $customGraphicsComplexityForm ? '' : 'disabled' ?> <?= $customGraphicsComplexityForm ? 'required' : '' ?>>
-                <option value="" <?= $currentComplexityLevel === 0 ? 'selected' : '' ?> disabled><?= co_e('— Select complexity —') ?></option>
+              <select name="complexity_level" form="<?= h($complexityFormId) ?>" class="form-control form-control-sm custom-complexity-control" title="Complexity Level" aria-label="Complexity Level" <?= $customExportDisabled ?> <?= $customOrdersCanManage || $customGraphicsComplexityForm ? '' : 'disabled' ?> <?= $customGraphicsComplexityForm ? 'required' : '' ?>>
+                <option value="" <?= $currentComplexityLevel === 0 ? 'selected' : '' ?> disabled>— Select complexity —</option>
                 <?php foreach ($customOrderComplexityOptions as $level => $label): ?>
-                  <option value="<?= (int) $level ?>" <?= $currentComplexityLevel === (int) $level ? 'selected' : '' ?>><?= co_e($label) ?></option>
+                  <option value="<?= (int) $level ?>" <?= $currentComplexityLevel === (int) $level ? 'selected' : '' ?>><?= h($label) ?></option>
                 <?php endforeach; ?>
               </select>
               <?php if ($customGraphicsComplexityForm): ?>
                 <form method="post" action="scripts/custom_orders/save_order.php" id="<?= h($complexityFormId) ?>" class="mb-0" data-custom-graphics-complexity-form>
                   <input type="hidden" name="custom_order_id" value="<?= (int) $selectedOrder['id'] ?>">
                   <input type="hidden" name="complexity_only" value="1">
-                  <button type="submit" class="btn btn-outline-info btn-sm"><?= co_e('Save Complexity') ?></button>
+                  <button type="submit" class="btn btn-outline-info btn-sm">Save Complexity</button>
                 </form>
               <?php endif; ?>
               <button type="button" class="btn btn-outline-info btn-sm custom-activity-header-btn" data-toggle="modal" data-target="#custom-order-activity-modal-<?= (int) $selectedOrder['id'] ?>">
-                <i class="fas fa-history mr-1"></i><?= co_e('Activity') ?>
+                <i class="fas fa-history mr-1"></i>Activity
                 <span class="badge badge-info"><?= count((array) ($selectedOrder['activity'] ?? [])) ?></span>
               </button>
               <select name="status" form="custom-twin-header-form-<?= (int) $selectedOrder['id'] ?>" class="form-control form-control-sm custom-status-control" <?= $customExportDisabled ?> <?= $customOrdersCanUpdateStatus ? '' : 'disabled' ?>>
                 <?php $currentOrderStatus = (string) ($selectedOrder['status'] ?? 'LEAD'); ?>
                 <?php foreach ($customOrderStatusChoices as $code => $label): ?>
                   <?php $statusOptionDisabled = !$customOrdersCanManage && isset($customOrderCustomerServiceOnlyStatusCodes[$code]); ?>
-                  <option value="<?= h($code) ?>" <?= $currentOrderStatus === $code ? 'selected' : '' ?> <?= $statusOptionDisabled ? 'disabled' : '' ?>><?= co_e($label) ?></option>
+                  <option value="<?= h($code) ?>" <?= $currentOrderStatus === $code ? 'selected' : '' ?> <?= $statusOptionDisabled ? 'disabled' : '' ?>><?= h($label) ?></option>
                 <?php endforeach; ?>
                 <?php if ($currentOrderStatus !== '' && !isset($customOrderStatusChoices[$currentOrderStatus])): ?>
                   <option value="<?= h($currentOrderStatus) ?>" selected><?= h(selectedText($statuses, $currentOrderStatus)) ?></option>
                 <?php endif; ?>
               </select>
               <?php if (!$customOrdersCanManage && $customOrdersCanUpdateStatus): ?>
-                <button type="submit" form="custom-twin-header-form-<?= (int) $selectedOrder['id'] ?>" class="btn btn-outline-warning btn-sm custom-status-save-btn" title="<?= co_e('Save status') ?>" <?= $customExportDisabled ?>>
-                  <i class="fas fa-save mr-1"></i><?= co_e('Status') ?>
+                <button type="submit" form="custom-twin-header-form-<?= (int) $selectedOrder['id'] ?>" class="btn btn-outline-warning btn-sm custom-status-save-btn" title="Save status" <?= $customExportDisabled ?>>
+                  <i class="fas fa-save mr-1"></i>Status
                 </button>
               <?php endif; ?>
               <?php if ($customOrdersDetailRequest): ?>
@@ -4952,7 +4954,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                   <i class="fas fa-times"></i>
                 </button>
               <?php else: ?>
-                <a href="<?= h(customOrderBuildUrl(null, ['custom_order_id' => null, 'edit_item_id' => null, 'focus_note_id' => null, 'detail' => null], false)) ?>" class="btn btn-outline-light btn-sm" title="<?= co_e('Back to list') ?>">
+                <a href="<?= h(customOrderBuildUrl(null, ['custom_order_id' => null, 'edit_item_id' => null, 'focus_note_id' => null, 'detail' => null], false)) ?>" class="btn btn-outline-light btn-sm" title="Back to list">
                   <i class="fas fa-times"></i>
                 </a>
               <?php endif; ?>
@@ -4962,15 +4964,19 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
           <?php if ($customOfficialNumberLocked): ?>
             <div class="alert alert-warning m-3" role="status">
               <i class="fas fa-lock mr-1" aria-hidden="true"></i>
-              <?= co_e('This order was exported to Production. Products, specifications, quantities, prices and custom workflow fields are locked because they are not synchronized. Make these changes in Production. Contacts, addresses, shipping, payments, owner, shared notes and photos remain linked.') ?>
-              <a class="alert-link" href="index.php?page=orders&amp;q=<?= urlencode((string) $selectedOrder['official_order_number']) ?>#order-<?= (int) $selectedOrder['production_order_id'] ?>"><?= co_e('Open Production') ?></a>
+              <?php if ($customOrderHelpLang === 'sk'): ?>
+                Objednávka bola exportovaná do Production. Produkty, ich špecifikácie, množstvá, ceny a údaje custom workflow sú zamknuté, pretože sa nesynchronizujú. Zmeny vykonajte v Production. Kontakty, adresy, doprava, platby, vlastník, zdieľané poznámky a fotografie zostávajú prepojené.
+              <?php else: ?>
+                This order was exported to Production. Products, specifications, quantities, prices and custom workflow fields are locked because they are not synchronized. Make these changes in Production. Contacts, addresses, shipping, payments, owner, shared notes and photos remain linked.
+              <?php endif; ?>
+              <a class="alert-link" href="index.php?page=orders&amp;q=<?= urlencode((string) $selectedOrder['official_order_number']) ?>#order-<?= (int) $selectedOrder['production_order_id'] ?>">Open Production</a>
             </div>
           <?php endif; ?>
           <div class="custom-twin-order-body">
             <div class="row align-items-stretch">
               <div class="col-lg-8 d-flex flex-column custom-twin-column-stack">
                 <div class="custom-twin-edit-card">
-                  <div class="custom-twin-edit-title"><?= co_e('Edit order header') ?></div>
+                  <div class="custom-twin-edit-title">Edit order header</div>
                   <div class="custom-twin-edit-body">
                     <form method="post" action="scripts/custom_orders/save_order.php" id="custom-twin-header-form-<?= (int) $selectedOrder['id'] ?>" data-scroll-target="#custom-order-accounting-panel" data-needs-official-number="<?= $customOfficialNumber === '' ? '1' : '0' ?>" data-complexity-level="<?= $currentComplexityLevel ?>">
                       <input type="hidden" name="custom_order_id" value="<?= (int) $selectedOrder['id'] ?>">
@@ -4978,75 +4984,75 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
 
                       <div class="row">
                         <div class="col-md-4">
-                          <div class="form-group custom-twin-header-column-lead"><label for="custom-order-customer-name-<?= (int) $selectedOrder['id'] ?>"><?= co_e('Customer name') ?><?= customOrderHelp('customer_name') ?></label><input id="custom-order-customer-name-<?= (int) $selectedOrder['id'] ?>" name="customer_name" class="form-control form-control-sm" value="<?= h($selectedOrder['customer_name']) ?>" placeholder="<?= co_e('Customer name') ?>"></div>
+                          <div class="form-group custom-twin-header-column-lead"><label for="custom-order-customer-name-<?= (int) $selectedOrder['id'] ?>">Customer name<?= customOrderHelp('customer_name') ?></label><input id="custom-order-customer-name-<?= (int) $selectedOrder['id'] ?>" name="customer_name" class="form-control form-control-sm" value="<?= h($selectedOrder['customer_name']) ?>" placeholder="Customer name"></div>
                         </div>
                         <div class="col-md-4">
                           <div class="form-group custom-twin-header-column-lead">
                             <div class="custom-header-label-row">
-                              <label for="custom-order-social-handle-<?= (int) $selectedOrder['id'] ?>"><?= co_e('Nick') ?><?= customOrderHelp('social_handle') ?></label>
+                              <label for="custom-order-social-handle-<?= (int) $selectedOrder['id'] ?>">Nick<?= customOrderHelp('social_handle') ?></label>
                               <span class="custom-header-copy-actions">
-                                <button type="button" class="btn btn-xs btn-outline-info btn-copy-inline custom-header-copy-btn" data-copy="<?= h($customSocialHandleCopy) ?>" data-copy-input="#custom-order-social-handle-<?= (int) $selectedOrder['id'] ?>" title="<?= co_e('Copy nick') ?>" aria-label="<?= co_e('Copy nick') ?>">
+                                <button type="button" class="btn btn-xs btn-outline-info btn-copy-inline custom-header-copy-btn" data-copy="<?= h($customSocialHandleCopy) ?>" data-copy-input="#custom-order-social-handle-<?= (int) $selectedOrder['id'] ?>" title="Copy nick" aria-label="Copy nick">
                                   <i class="fas fa-copy" aria-hidden="true"></i>
                                 </button>
-                                <button type="button" class="btn btn-xs btn-outline-info btn-copy-inline custom-header-copy-btn" data-copy="<?= h($customOrderAndNickCopy) ?>" data-copy-input="#custom-order-social-handle-<?= (int) $selectedOrder['id'] ?>" data-copy-prefix="<?= h($customDisplayNumber) ?>" title="<?= co_e('Copy order number and nick') ?>" aria-label="<?= co_e('Copy order number and nick') ?>">
+                                <button type="button" class="btn btn-xs btn-outline-info btn-copy-inline custom-header-copy-btn" data-copy="<?= h($customOrderAndNickCopy) ?>" data-copy-input="#custom-order-social-handle-<?= (int) $selectedOrder['id'] ?>" data-copy-prefix="<?= h($customDisplayNumber) ?>" title="Copy order number and nick" aria-label="Copy order number and nick">
                                   <i class="fas fa-copy" aria-hidden="true"></i>
                                 </button>
-                                <button type="button" class="btn btn-xs btn-outline-info btn-copy-inline custom-header-copy-btn" data-copy="<?= h($customOrderAndCustomerNameCopy) ?>" data-copy-input="#custom-order-customer-name-<?= (int) $selectedOrder['id'] ?>" data-copy-prefix="<?= h($customDisplayNumber) ?>" title="<?= co_e('Copy order number and customer name') ?>" aria-label="<?= co_e('Copy order number and customer name') ?>">
+                                <button type="button" class="btn btn-xs btn-outline-info btn-copy-inline custom-header-copy-btn" data-copy="<?= h($customOrderAndCustomerNameCopy) ?>" data-copy-input="#custom-order-customer-name-<?= (int) $selectedOrder['id'] ?>" data-copy-prefix="<?= h($customDisplayNumber) ?>" title="Copy order number and customer name" aria-label="Copy order number and customer name">
                                   <i class="fas fa-copy" aria-hidden="true"></i>
                                 </button>
                               </span>
                             </div>
-                            <input id="custom-order-social-handle-<?= (int) $selectedOrder['id'] ?>" name="social_handle" class="form-control form-control-sm" value="<?= h($selectedOrder['social_handle']) ?>" placeholder="<?= co_e('Nick') ?>">
+                            <input id="custom-order-social-handle-<?= (int) $selectedOrder['id'] ?>" name="social_handle" class="form-control form-control-sm" value="<?= h($selectedOrder['social_handle']) ?>" placeholder="Nick">
                           </div>
                         </div>
                         <div class="col-md-4">
-                          <div class="form-group custom-twin-header-column-lead"><label><?= co_e('Source channel') ?><?= customOrderHelp('source_channel') ?></label><select name="source_channel" class="form-control form-control-sm"><option value=""><?= co_e('Select source...') ?></option><?php foreach (customOrderOptionsWithCurrent($customOrderSourceChannels, (string) $selectedOrder['source_channel']) as $sourceChannel): ?><option value="<?= h($sourceChannel) ?>" <?= (string) $selectedOrder['source_channel'] === $sourceChannel ? 'selected' : '' ?>><?= co_e($sourceChannel) ?></option><?php endforeach; ?></select></div>
+                          <div class="form-group custom-twin-header-column-lead"><label>Source channel<?= customOrderHelp('source_channel') ?></label><select name="source_channel" class="form-control form-control-sm"><option value="">Select source...</option><?php foreach (customOrderOptionsWithCurrent($customOrderSourceChannels, (string) $selectedOrder['source_channel']) as $sourceChannel): ?><option value="<?= h($sourceChannel) ?>" <?= (string) $selectedOrder['source_channel'] === $sourceChannel ? 'selected' : '' ?>><?= h($sourceChannel) ?></option><?php endforeach; ?></select></div>
                         </div>
                       </div>
 
                       <div class="row">
                         <div class="col-md-6">
-                          <h6 class="mt-1"><?= co_e('Shipping') ?><?= customOrderHelp('shipping_address') ?></h6>
-                          <input name="shipping_name" data-shipping-field="name" class="form-control form-control-sm mb-1" placeholder="<?= co_e('Name') ?>" value="<?= h($selectedOrder['shipping_name']) ?>">
-                          <div class="form-row mb-1"><div class="col-md-8"><input name="shipping_company" data-shipping-field="company" class="form-control form-control-sm" placeholder="<?= co_e('Company') ?>" value="<?= h($selectedOrder['shipping_company']) ?>"></div><div class="col-md-4"><input name="shipping_company_id" data-shipping-field="company_id" class="form-control form-control-sm" placeholder="<?= co_e('Company ID') ?>" value="<?= h($selectedOrder['shipping_company_id']) ?>"></div></div>
-                          <input name="shipping_street" data-shipping-field="street" class="form-control form-control-sm mb-1" placeholder="<?= co_e('Street') ?>" value="<?= h($selectedOrder['shipping_street']) ?>">
-                          <input name="shipping_city" data-shipping-field="city" class="form-control form-control-sm mb-1" placeholder="<?= co_e('City') ?>" value="<?= h($selectedOrder['shipping_city']) ?>">
-                          <input name="shipping_zip" data-shipping-field="zip" class="form-control form-control-sm mb-1" placeholder="<?= co_e('ZIP') ?>" value="<?= h($selectedOrder['shipping_zip']) ?>">
+                          <h6 class="mt-1">Shipping<?= customOrderHelp('shipping_address') ?></h6>
+                          <input name="shipping_name" data-shipping-field="name" class="form-control form-control-sm mb-1" placeholder="Name" value="<?= h($selectedOrder['shipping_name']) ?>">
+                          <div class="form-row mb-1"><div class="col-md-8"><input name="shipping_company" data-shipping-field="company" class="form-control form-control-sm" placeholder="Company" value="<?= h($selectedOrder['shipping_company']) ?>"></div><div class="col-md-4"><input name="shipping_company_id" data-shipping-field="company_id" class="form-control form-control-sm" placeholder="Company ID" value="<?= h($selectedOrder['shipping_company_id']) ?>"></div></div>
+                          <input name="shipping_street" data-shipping-field="street" class="form-control form-control-sm mb-1" placeholder="Street" value="<?= h($selectedOrder['shipping_street']) ?>">
+                          <input name="shipping_city" data-shipping-field="city" class="form-control form-control-sm mb-1" placeholder="City" value="<?= h($selectedOrder['shipping_city']) ?>">
+                          <input name="shipping_zip" data-shipping-field="zip" class="form-control form-control-sm mb-1" placeholder="ZIP" value="<?= h($selectedOrder['shipping_zip']) ?>">
                           <div class="mb-1 custom-country-state-row">
                             <div class="custom-country-col"><div class="custom-country-select-wrap no-flag"><span class="custom-country-flag is-empty" data-country-flag aria-hidden="true"></span><select name="shipping_country" data-shipping-field="country" data-country-select class="form-control form-control-sm custom-country-select"><option value="<?= h((string) ($selectedOrder['shipping_country'] ?? '')) ?>" selected><?= h((string) ($selectedOrder['shipping_country'] ?? '')) ?></option></select></div></div>
-                            <div class="custom-state-col" data-state-wrap hidden><select name="shipping_state" data-shipping-field="state" data-state-select data-current-state="<?= h((string) ($selectedOrder['shipping_state'] ?? '')) ?>" class="form-control form-control-sm"><option value=""><?= co_e('State') ?></option></select></div>
+                            <div class="custom-state-col" data-state-wrap hidden><select name="shipping_state" data-shipping-field="state" data-state-select data-current-state="<?= h((string) ($selectedOrder['shipping_state'] ?? '')) ?>" class="form-control form-control-sm"><option value="">State</option></select></div>
                           </div>
-                          <input name="shipping_email" data-shipping-field="email" class="form-control form-control-sm mb-1" placeholder="<?= co_e('Email') ?>" value="<?= h($selectedOrder['shipping_email']) ?>">
-                          <input name="shipping_phone" data-shipping-field="phone" class="form-control form-control-sm mb-1" placeholder="<?= co_e('Phone') ?>" value="<?= h($selectedOrder['shipping_phone']) ?>">
+                          <input name="shipping_email" data-shipping-field="email" class="form-control form-control-sm mb-1" placeholder="Email" value="<?= h($selectedOrder['shipping_email']) ?>">
+                          <input name="shipping_phone" data-shipping-field="phone" class="form-control form-control-sm mb-1" placeholder="Phone" value="<?= h($selectedOrder['shipping_phone']) ?>">
                           <div class="form-row mt-1">
-                            <div class="form-group col-md-8 mb-1"><label><?= co_e('Shipping Price') ?><?= customOrderHelp('shipping_price') ?></label><input type="number" step="0.01" name="shipping_price" class="form-control form-control-sm" value="<?= h($selectedOrder['shipping_price']) ?>"></div>
-                            <div class="form-group col-md-4 mb-1"><label><?= co_e('Shipping Method') ?><?= customOrderHelp('shipping_method') ?></label><select name="shipping_method" class="form-control form-control-sm"><?php foreach (customOrderOptionsWithCurrent($customOrderShippingMethods, (string) $selectedOrder['shipping_method']) as $shippingMethod): ?><option value="<?= h($shippingMethod) ?>" <?= (string) $selectedOrder['shipping_method'] === $shippingMethod ? 'selected' : '' ?>><?= co_e($shippingMethod) ?></option><?php endforeach; ?></select></div>
+                            <div class="form-group col-md-8 mb-1"><label>Shipping Price<?= customOrderHelp('shipping_price') ?></label><input type="number" step="0.01" name="shipping_price" class="form-control form-control-sm" value="<?= h($selectedOrder['shipping_price']) ?>"></div>
+                            <div class="form-group col-md-4 mb-1"><label>Shipping Method<?= customOrderHelp('shipping_method') ?></label><select name="shipping_method" class="form-control form-control-sm"><?php foreach (customOrderOptionsWithCurrent($customOrderShippingMethods, (string) $selectedOrder['shipping_method']) as $shippingMethod): ?><option value="<?= h($shippingMethod) ?>" <?= (string) $selectedOrder['shipping_method'] === $shippingMethod ? 'selected' : '' ?>><?= h($shippingMethod) ?></option><?php endforeach; ?></select></div>
                           </div>
                           <div class="form-row">
-                            <div class="form-group col-md-4 mb-1"><label><?= co_e('Customs / DDP') ?><?= customOrderHelp('customs_ddp_amount') ?></label><input type="number" step="0.01" name="customs_ddp_amount" class="form-control form-control-sm" value="<?= h(number_format((float) ($selectedOrder['customs_ddp_amount'] ?? 0), 2, '.', '')) ?>"></div>
-                            <div class="form-group col-md-8 mb-1"><label><?= co_e('DDP Note') ?><?= customOrderHelp('customs_ddp_note') ?></label><input type="text" name="customs_ddp_note" class="form-control form-control-sm" value="<?= h((string) ($selectedOrder['customs_ddp_note'] ?? '')) ?>" placeholder="<?= co_e('UK DDP / customs handling') ?>"></div>
+                            <div class="form-group col-md-4 mb-1"><label>Customs / DDP<?= customOrderHelp('customs_ddp_amount') ?></label><input type="number" step="0.01" name="customs_ddp_amount" class="form-control form-control-sm" value="<?= h(number_format((float) ($selectedOrder['customs_ddp_amount'] ?? 0), 2, '.', '')) ?>"></div>
+                            <div class="form-group col-md-8 mb-1"><label>DDP Note<?= customOrderHelp('customs_ddp_note') ?></label><input type="text" name="customs_ddp_note" class="form-control form-control-sm" value="<?= h((string) ($selectedOrder['customs_ddp_note'] ?? '')) ?>" placeholder="UK DDP / customs handling"></div>
                           </div>
                         </div>
                         <div class="col-md-6">
                           <div class="custom-billing-sync-row">
-                            <h6><?= co_e('Billing') ?><?= customOrderHelp('billing_address') ?></h6>
+                            <h6>Billing<?= customOrderHelp('billing_address') ?></h6>
                             <input type="hidden" name="billing_same_as_shipping" value="0">
-                            <div class="form-check mb-0"><input class="form-check-input" type="checkbox" name="billing_same_as_shipping" id="billing-same-shipping-<?= (int) $selectedOrder['id'] ?>" value="1" data-billing-same-toggle <?= $customBillingSameAsShipping ? 'checked' : '' ?>><label class="form-check-label" for="billing-same-shipping-<?= (int) $selectedOrder['id'] ?>"><?= co_e('Same as Shipping') ?></label></div>
+                            <div class="form-check mb-0"><input class="form-check-input" type="checkbox" name="billing_same_as_shipping" id="billing-same-shipping-<?= (int) $selectedOrder['id'] ?>" value="1" data-billing-same-toggle <?= $customBillingSameAsShipping ? 'checked' : '' ?>><label class="form-check-label" for="billing-same-shipping-<?= (int) $selectedOrder['id'] ?>">Same as Shipping</label></div>
                           </div>
                           <div class="custom-billing-fields<?= $customBillingSameAsShipping ? ' is-synced' : '' ?>" data-billing-fields>
-                            <input name="billing_name" data-billing-field="name" class="form-control form-control-sm mb-1" placeholder="<?= co_e('Name') ?>" value="<?= h($customBillingDisplay['name']) ?>" <?= $customBillingSameAsShipping ? 'disabled' : '' ?>>
-                            <div class="form-row mb-1"><div class="col-md-8"><input name="billing_company" data-billing-field="company" class="form-control form-control-sm" placeholder="<?= co_e('Company') ?>" value="<?= h($customBillingDisplay['company']) ?>" <?= $customBillingSameAsShipping ? 'disabled' : '' ?>></div><div class="col-md-4"><input name="billing_company_id" data-billing-field="company_id" class="form-control form-control-sm" placeholder="<?= co_e('Company ID') ?>" value="<?= h($customBillingDisplay['company_id']) ?>" <?= $customBillingSameAsShipping ? 'disabled' : '' ?>></div></div>
-                            <input name="billing_street" data-billing-field="street" class="form-control form-control-sm mb-1" placeholder="<?= co_e('Street') ?>" value="<?= h($customBillingDisplay['street']) ?>" <?= $customBillingSameAsShipping ? 'disabled' : '' ?>>
-                            <input name="billing_city" data-billing-field="city" class="form-control form-control-sm mb-1" placeholder="<?= co_e('City') ?>" value="<?= h($customBillingDisplay['city']) ?>" <?= $customBillingSameAsShipping ? 'disabled' : '' ?>>
-                            <input name="billing_zip" data-billing-field="zip" class="form-control form-control-sm mb-1" placeholder="<?= co_e('ZIP') ?>" value="<?= h($customBillingDisplay['zip']) ?>" <?= $customBillingSameAsShipping ? 'disabled' : '' ?>>
+                            <input name="billing_name" data-billing-field="name" class="form-control form-control-sm mb-1" placeholder="Name" value="<?= h($customBillingDisplay['name']) ?>" <?= $customBillingSameAsShipping ? 'disabled' : '' ?>>
+                            <div class="form-row mb-1"><div class="col-md-8"><input name="billing_company" data-billing-field="company" class="form-control form-control-sm" placeholder="Company" value="<?= h($customBillingDisplay['company']) ?>" <?= $customBillingSameAsShipping ? 'disabled' : '' ?>></div><div class="col-md-4"><input name="billing_company_id" data-billing-field="company_id" class="form-control form-control-sm" placeholder="Company ID" value="<?= h($customBillingDisplay['company_id']) ?>" <?= $customBillingSameAsShipping ? 'disabled' : '' ?>></div></div>
+                            <input name="billing_street" data-billing-field="street" class="form-control form-control-sm mb-1" placeholder="Street" value="<?= h($customBillingDisplay['street']) ?>" <?= $customBillingSameAsShipping ? 'disabled' : '' ?>>
+                            <input name="billing_city" data-billing-field="city" class="form-control form-control-sm mb-1" placeholder="City" value="<?= h($customBillingDisplay['city']) ?>" <?= $customBillingSameAsShipping ? 'disabled' : '' ?>>
+                            <input name="billing_zip" data-billing-field="zip" class="form-control form-control-sm mb-1" placeholder="ZIP" value="<?= h($customBillingDisplay['zip']) ?>" <?= $customBillingSameAsShipping ? 'disabled' : '' ?>>
                             <div class="mb-1 custom-country-state-row">
                               <div class="custom-country-col"><div class="custom-country-select-wrap no-flag"><span class="custom-country-flag is-empty" data-country-flag aria-hidden="true"></span><select name="billing_country" data-billing-field="country" data-country-select class="form-control form-control-sm custom-country-select" <?= $customBillingSameAsShipping ? 'disabled' : '' ?>><option value="<?= h((string) ($customBillingDisplay['country'] ?? '')) ?>" selected><?= h((string) ($customBillingDisplay['country'] ?? '')) ?></option></select></div></div>
-                              <div class="custom-state-col" data-state-wrap hidden><select name="billing_state" data-billing-field="state" data-state-select data-current-state="<?= h((string) ($customBillingDisplay['state'] ?? '')) ?>" class="form-control form-control-sm" <?= $customBillingSameAsShipping ? 'disabled' : '' ?>><option value=""><?= co_e('State') ?></option></select></div>
+                              <div class="custom-state-col" data-state-wrap hidden><select name="billing_state" data-billing-field="state" data-state-select data-current-state="<?= h((string) ($customBillingDisplay['state'] ?? '')) ?>" class="form-control form-control-sm" <?= $customBillingSameAsShipping ? 'disabled' : '' ?>><option value="">State</option></select></div>
                             </div>
-                            <input name="billing_email" data-billing-field="email" class="form-control form-control-sm mb-1" placeholder="<?= co_e('Email') ?>" value="<?= h($customBillingDisplay['email']) ?>" <?= $customBillingSameAsShipping ? 'disabled' : '' ?>>
-                            <input name="billing_phone" data-billing-field="phone" class="form-control form-control-sm mb-1" placeholder="<?= co_e('Phone') ?>" value="<?= h($customBillingDisplay['phone']) ?>" <?= $customBillingSameAsShipping ? 'disabled' : '' ?>>
+                            <input name="billing_email" data-billing-field="email" class="form-control form-control-sm mb-1" placeholder="Email" value="<?= h($customBillingDisplay['email']) ?>" <?= $customBillingSameAsShipping ? 'disabled' : '' ?>>
+                            <input name="billing_phone" data-billing-field="phone" class="form-control form-control-sm mb-1" placeholder="Phone" value="<?= h($customBillingDisplay['phone']) ?>" <?= $customBillingSameAsShipping ? 'disabled' : '' ?>>
                           </div>
-                          <div class="form-group mb-1"><label><?= co_e('Payment') ?><?= customOrderHelp('payment_method') ?></label><select name="payment_method" class="form-control form-control-sm"><?php foreach (customOrderOptionsWithCurrent($customOrderPaymentMethods, (string) $selectedOrder['payment_method']) as $paymentMethod): ?><option value="<?= h($paymentMethod) ?>" <?= (string) $selectedOrder['payment_method'] === $paymentMethod ? 'selected' : '' ?>><?= co_e($paymentMethod) ?></option><?php endforeach; ?></select></div>
+                          <div class="form-group mb-1"><label>Payment<?= customOrderHelp('payment_method') ?></label><select name="payment_method" class="form-control form-control-sm"><?php foreach (customOrderOptionsWithCurrent($customOrderPaymentMethods, (string) $selectedOrder['payment_method']) as $paymentMethod): ?><option value="<?= h($paymentMethod) ?>" <?= (string) $selectedOrder['payment_method'] === $paymentMethod ? 'selected' : '' ?>><?= h($paymentMethod) ?></option><?php endforeach; ?></select></div>
                         </div>
                       </div>
                     </form>
@@ -5058,13 +5064,13 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
               <div class="col-lg-4 mt-3 mt-lg-0 d-flex flex-column custom-twin-column-stack">
                 <?php $customPaymentLines = is_array($summary['payment_lines'] ?? null) ? $summary['payment_lines'] : []; ?>
                 <div class="custom-order-value-breakdown-card">
-                  <div class="custom-order-value-breakdown-row custom-order-value-breakdown-total"><span><?= co_e('Total Order Value:') ?></span><span><?= number_format((float) $summary['gross_total'], 2) ?> <?= h($selectedOrder['currency']) ?></span></div>
+                  <div class="custom-order-value-breakdown-row custom-order-value-breakdown-total"><span>Total Order Value:</span><span><?= number_format((float) $summary['gross_total'], 2) ?> <?= h($selectedOrder['currency']) ?></span></div>
                   <?php foreach (['G' => 'Graphics', 'P' => 'Plastics', 'S' => 'Seat Covers', 'F' => 'Fitting', 'T' => 'Accessories', 'M' => 'Other'] as $typeCode => $typeLabel): ?>
-                    <?php if ($customTypeTotals[$typeCode] > 0): ?><div class="custom-order-value-breakdown-row"><span><?= co_e($typeLabel) ?>:</span><span><?= number_format($customTypeTotals[$typeCode], 2) ?> <?= h($selectedOrder['currency']) ?></span></div><?php endif; ?>
+                    <?php if ($customTypeTotals[$typeCode] > 0): ?><div class="custom-order-value-breakdown-row"><span><?= h($typeLabel) ?>:</span><span><?= number_format($customTypeTotals[$typeCode], 2) ?> <?= h($selectedOrder['currency']) ?></span></div><?php endif; ?>
                   <?php endforeach; ?>
-                  <div class="custom-order-value-breakdown-row"><span><?= co_e('Shipping:') ?></span><span><?= number_format((float) $summary['shipping'], 2) ?> <?= h($selectedOrder['currency']) ?></span></div>
+                  <div class="custom-order-value-breakdown-row"><span>Shipping:</span><span><?= number_format((float) $summary['shipping'], 2) ?> <?= h($selectedOrder['currency']) ?></span></div>
                   <?php if ((float) ($summary['customs_ddp'] ?? 0) > 0): ?>
-                    <div class="custom-order-value-breakdown-row"><span><?= co_e('Customs / DDP:') ?></span><span><?= number_format((float) $summary['customs_ddp'], 2) ?> <?= h($selectedOrder['currency']) ?></span></div>
+                    <div class="custom-order-value-breakdown-row"><span>Customs / DDP:</span><span><?= number_format((float) $summary['customs_ddp'], 2) ?> <?= h($selectedOrder['currency']) ?></span></div>
                   <?php endif; ?>
                   <hr style="border-color:rgba(255,255,255,.14);">
                   <?php if (!empty($customPaymentLines)): ?>
@@ -5073,48 +5079,46 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                       if (!is_array($customPaymentLine)) {
                         continue;
                       }
-                      $customPaymentLineLabel = co_t(customOrdersPaymentKindLabel((string) ($customPaymentLine['kind'] ?? '')));
-                      $customPaymentLineDate = customOrdersPaymentLineDateLabel($customPaymentLine['received_at'] ?? null);
-                      if ($customPaymentLineDate !== '') $customPaymentLineLabel .= ' ' . $customPaymentLineDate;
+                      $customPaymentLineLabel = trim((string) ($customPaymentLine['label'] ?? 'Payment'));
                       $customPaymentLineCurrency = strtoupper(trim((string) ($customPaymentLine['currency'] ?? '')));
                       if ($customPaymentLineCurrency === '') {
                         $customPaymentLineCurrency = (string) ($selectedOrder['currency'] ?? 'EUR');
                       }
                       ?>
-                      <div class="custom-order-value-breakdown-row"><span><?= h($customPaymentLineLabel) ?>:</span><span><?= number_format((float) ($customPaymentLine['amount'] ?? 0), 2) ?> <?= h($customPaymentLineCurrency) ?></span></div>
+                      <div class="custom-order-value-breakdown-row"><span><?= h($customPaymentLineLabel !== '' ? $customPaymentLineLabel : 'Payment') ?>:</span><span><?= number_format((float) ($customPaymentLine['amount'] ?? 0), 2) ?> <?= h($customPaymentLineCurrency) ?></span></div>
                     <?php endforeach; ?>
                     <?php if (count($customPaymentLines) > 1): ?>
-                      <div class="custom-order-value-breakdown-row"><span><?= co_e('Paid total:') ?></span><span><?= number_format((float) $summary['payment_net'], 2) ?> <?= h($selectedOrder['currency']) ?></span></div>
+                      <div class="custom-order-value-breakdown-row"><span>Paid total:</span><span><?= number_format((float) $summary['payment_net'], 2) ?> <?= h($selectedOrder['currency']) ?></span></div>
                     <?php endif; ?>
                   <?php else: ?>
-                    <div class="custom-order-value-breakdown-row"><span><?= co_e('Deposits:') ?></span><span><?= number_format((float) $summary['deposit_total'], 2) ?> <?= h($selectedOrder['currency']) ?></span></div>
-                    <div class="custom-order-value-breakdown-row"><span><?= co_e('Paid net:') ?></span><span><?= number_format((float) $summary['payment_net'], 2) ?> <?= h($selectedOrder['currency']) ?></span></div>
+                    <div class="custom-order-value-breakdown-row"><span>Deposits:</span><span><?= number_format((float) $summary['deposit_total'], 2) ?> <?= h($selectedOrder['currency']) ?></span></div>
+                    <div class="custom-order-value-breakdown-row"><span>Paid net:</span><span><?= number_format((float) $summary['payment_net'], 2) ?> <?= h($selectedOrder['currency']) ?></span></div>
                   <?php endif; ?>
-                  <div class="custom-order-value-breakdown-row font-weight-bold"><span><?= co_e('Balance due:') ?></span><span><?= number_format((float) ($summary['gross_total'] - $summary['payment_net']), 2) ?> <?= h($selectedOrder['currency']) ?></span></div>
+                  <div class="custom-order-value-breakdown-row font-weight-bold"><span>Balance due:</span><span><?= number_format((float) ($summary['gross_total'] - $summary['payment_net']), 2) ?> <?= h($selectedOrder['currency']) ?></span></div>
                 </div>
 
                 <fieldset class="custom-field-cluster custom-order-photos-card custom-twin-secondary-card" data-custom-order-photo-card data-order-id="<?= (int) $selectedOrder['id'] ?>">
-                  <legend class="custom-field-cluster-title"><?= co_e('Order Photos') ?><?= customOrderHelp('order_photos') ?></legend>
+                  <legend class="custom-field-cluster-title">Order Photos<?= customOrderHelp('order_photos') ?></legend>
                   <div class="custom-order-photo-dropzone" data-custom-order-photo-dropzone>
                     <input type="file" class="d-none" data-custom-order-photo-input accept="image/jpeg,image/png,image/webp,image/gif" multiple>
                     <div>
                       <i class="fas fa-cloud-upload-alt d-block mb-1"></i>
-                      <b><?= co_e('Drag & drop photos') ?></b>
-                      <div class="small text-muted"><?= co_e('or click to select · resize to max 1500 px') ?></div>
+                      <b>Drag &amp; drop photos</b>
+                      <div class="small text-muted">or click to select · resize to max 1500 px</div>
                     </div>
                   </div>
                   <div class="custom-order-photo-progress" data-custom-order-photo-progress><span></span></div>
                   <?php if ((int) ($selectedOrder['production_order_id'] ?? 0) > 0): ?>
-                    <div class="small text-info mt-1"><?= co_e('New photos are synchronized directly with Production Order #') ?><?= (int) $selectedOrder['production_order_id'] ?>.</div>
+                    <div class="small text-info mt-1">New photos are synchronized directly with Production Order #<?= (int) $selectedOrder['production_order_id'] ?>.</div>
                   <?php endif; ?>
                   <div class="custom-order-photo-grid" data-custom-order-photo-grid>
                     <?php foreach (($selectedOrder['photos'] ?? []) as $photo): ?>
                       <div class="custom-order-photo-wrap" data-photo-id="<?= (int) $photo['id'] ?>">
-                        <img src="<?= h((string) $photo['file_path']) ?>" class="custom-order-photo-thumb" data-full-src="<?= h((string) $photo['file_path']) ?>" alt="<?= h((string) ($photo['original_name'] ?? co_t('Order photo'))) ?>">
-                        <?php if ($customOrdersCanManage || ((int) ($photo['created_by'] ?? 0) === $customOrdersCurrentUserId)): ?><button type="button" class="btn btn-xs btn-danger custom-order-photo-delete" data-photo-id="<?= (int) $photo['id'] ?>" title="<?= co_e('Delete photo') ?>">&times;</button><?php endif; ?>
+                        <img src="<?= h((string) $photo['file_path']) ?>" class="custom-order-photo-thumb" data-full-src="<?= h((string) $photo['file_path']) ?>" alt="<?= h((string) ($photo['original_name'] ?? 'Order photo')) ?>">
+                        <?php if ($customOrdersCanManage || ((int) ($photo['created_by'] ?? 0) === $customOrdersCurrentUserId)): ?><button type="button" class="btn btn-xs btn-danger custom-order-photo-delete" data-photo-id="<?= (int) $photo['id'] ?>" title="Delete photo">&times;</button><?php endif; ?>
                       </div>
                     <?php endforeach; ?>
-                    <?php if (empty($selectedOrder['photos'])): ?><div class="text-muted small custom-order-photo-empty"><?= co_e('No photos yet.') ?></div><?php endif; ?>
+                    <?php if (empty($selectedOrder['photos'])): ?><div class="text-muted small custom-order-photo-empty">No photos yet.</div><?php endif; ?>
                   </div>
                 </fieldset>
               </div>
@@ -5125,50 +5129,50 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
         <?php $paymentsDefaultExpanded = !empty($customOrderSectionDefaults['payments']); ?>
         <div id="custom-order-payments-block" data-scroll-block data-custom-collapsible-panel data-section-key="payments" data-order-id="<?= (int) $selectedOrder['id'] ?>" data-default-expanded="<?= $paymentsDefaultExpanded ? '1' : '0' ?>" class="custom-orders-panel custom-collapsible-panel mt-3 mb-3<?= $paymentsDefaultExpanded ? ' is-expanded' : '' ?>">
           <button type="button" class="custom-collapsible-toggle" data-custom-collapsible-toggle aria-expanded="<?= $paymentsDefaultExpanded ? 'true' : 'false' ?>">
-            <span class="custom-collapsible-toggle-title"><i class="fas fa-wallet" aria-hidden="true"></i><?= co_e('Payments, Deposits And Advance Invoices') ?><?= customOrderHelp('payments_block') ?></span>
+            <span class="custom-collapsible-toggle-title"><i class="fas fa-wallet" aria-hidden="true"></i>Payments, Deposits And Advance Invoices<?= customOrderHelp('payments_block') ?></span>
             <span class="custom-collapsible-toggle-meta">
               <span class="badge badge-info"><?= count((array) ($selectedOrder['payments'] ?? [])) ?></span>
-              <span><?= co_e('records') ?></span>
+              <span>records</span>
               <i class="fas fa-chevron-down custom-collapsible-toggle-chevron" aria-hidden="true"></i>
             </span>
           </button>
           <div class="panel-body custom-collapsible-body" data-custom-collapsible-body <?= $paymentsDefaultExpanded ? '' : 'hidden' ?>>
             <fieldset class="custom-field-cluster">
-          <legend class="custom-field-cluster-title"><?= co_e('Payment Details') ?></legend>
+          <legend class="custom-field-cluster-title">Payment Details</legend>
           <form method="post" action="scripts/custom_orders/save_payment.php" class="custom-payment-add-box" data-scroll-target="#custom-order-payments-block" data-custom-detail-refresh-form>
             <input type="hidden" name="custom_order_id" value="<?= (int) $selectedOrder['id'] ?>">
             <div class="custom-payment-entry-grid">
-              <div><label><?= co_e('Kind') ?><?= customOrderHelp('payment_kind') ?></label><select name="payment_kind"
+              <div><label>Kind<?= customOrderHelp('payment_kind') ?></label><select name="payment_kind"
                   class="form-control form-control-sm"><?php foreach ($paymentKinds as $code => $label): ?>
-                    <option value="<?= h($code) ?>"><?= co_e($label) ?></option><?php endforeach; ?>
+                    <option value="<?= h($code) ?>"><?= h($label) ?></option><?php endforeach; ?>
                 </select></div>
-              <div><label><?= co_e('Payment ID') ?><?= customOrderHelp('paypal_transaction_id') ?></label><input type="text"
+              <div><label>Payment ID<?= customOrderHelp('paypal_transaction_id') ?></label><input type="text"
                   name="paypal_transaction_id" class="form-control form-control-sm"></div>
-              <div><label><?= co_e('Amount') ?><?= customOrderHelp('payment_amount') ?></label><input type="number" step="0.01"
+              <div><label>Amount<?= customOrderHelp('payment_amount') ?></label><input type="number" step="0.01"
                   name="amount" class="form-control form-control-sm" required></div>
-              <div><label><?= co_e('Currency') ?><?= customOrderHelp('payment_currency') ?></label><input type="text" name="currency"
+              <div><label>Currency<?= customOrderHelp('payment_currency') ?></label><input type="text" name="currency"
                   class="form-control form-control-sm" value="<?= h($selectedOrder['currency']) ?>"></div>
-              <div><label><?= co_e('Received at') ?><?= customOrderHelp('payment_received_at') ?></label><input type="datetime-local"
+              <div><label>Received at<?= customOrderHelp('payment_received_at') ?></label><input type="datetime-local"
                   name="received_at" class="form-control form-control-sm custom-payment-datetime-input"></div>
-              <div><label><?= co_e('Invoice') ?><?= customOrderHelp('payment_invoice') ?></label><input type="text"
+              <div><label>Invoice<?= customOrderHelp('payment_invoice') ?></label><input type="text"
                   name="invoice_number" class="form-control form-control-sm custom-payment-invoice-input"></div>
             </div>
             <div class="custom-payment-note-row">
-              <div><label><?= co_e('Note') ?><?= customOrderHelp('payment_note') ?></label><input type="text" name="note" class="form-control form-control-sm"></div>
-              <button type="submit" class="btn btn-outline-light btn-sm"><?= co_e('Add Payment') ?></button>
+              <div><label>Note<?= customOrderHelp('payment_note') ?></label><input type="text" name="note" class="form-control form-control-sm"></div>
+              <button type="submit" class="btn btn-outline-light btn-sm">Add Payment</button>
             </div>
           </form>
           <div class="custom-payment-history-box">
             <table class="table table-sm table-dark table-striped custom-mini-table custom-payment-history">
             <thead>
               <tr>
-                <th><?= co_e('Kind') ?><?= customOrderHelp('payment_kind') ?></th>
-                <th><?= co_e('Amount') ?><?= customOrderHelp('payment_amount') ?></th>
-                <th><?= co_e('Currency') ?><?= customOrderHelp('payment_currency') ?></th>
-                <th><?= co_e('Payment ID') ?><?= customOrderHelp('paypal_transaction_id') ?></th>
-                <th><?= co_e('Note') ?><?= customOrderHelp('payment_note') ?></th>
-                <th><?= co_e('At') ?><?= customOrderHelp('payment_received_at') ?></th>
-                <th><?= co_e('Invoice') ?><?= customOrderHelp('payment_invoice') ?></th>
+                <th>Kind<?= customOrderHelp('payment_kind') ?></th>
+                <th>Amount<?= customOrderHelp('payment_amount') ?></th>
+                <th>Currency<?= customOrderHelp('payment_currency') ?></th>
+                <th>Payment ID<?= customOrderHelp('paypal_transaction_id') ?></th>
+                <th>Note<?= customOrderHelp('payment_note') ?></th>
+                <th>At<?= customOrderHelp('payment_received_at') ?></th>
+                <th>Invoice<?= customOrderHelp('payment_invoice') ?></th>
                 <th class="text-right"></th>
               </tr>
             </thead>
@@ -5189,7 +5193,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                   <td>
                     <select name="payment_kind" form="<?= h($paymentEditFormId) ?>" class="form-control form-control-sm custom-payment-kind-select">
                       <?php foreach ($paymentKinds as $code => $label): ?>
-                        <option value="<?= h($code) ?>" <?= strtoupper((string) ($payment['payment_kind'] ?? '')) === strtoupper((string) $code) ? 'selected' : '' ?>><?= co_e($label) ?></option>
+                        <option value="<?= h($code) ?>" <?= strtoupper((string) ($payment['payment_kind'] ?? '')) === strtoupper((string) $code) ? 'selected' : '' ?>><?= h($label) ?></option>
                       <?php endforeach; ?>
                     </select>
                   </td>
@@ -5204,12 +5208,12 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                       <form method="post" action="scripts/custom_orders/save_payment.php" id="<?= h($paymentEditFormId) ?>" class="mb-0" data-scroll-target="#custom-order-payments-block" data-custom-detail-refresh-form>
                         <input type="hidden" name="custom_order_id" value="<?= (int) $selectedOrder['id'] ?>">
                         <input type="hidden" name="payment_id" value="<?= (int) $paymentId ?>">
-                        <button type="submit" class="btn btn-outline-success btn-xs" title="<?= co_e('Save payment') ?>"><i class="fas fa-save"></i></button>
+                        <button type="submit" class="btn btn-outline-success btn-xs" title="Save payment"><i class="fas fa-save"></i></button>
                       </form>
-                      <form method="post" action="scripts/custom_orders/delete_payment.php" class="mb-0" data-scroll-target="#custom-order-payments-block" data-custom-detail-refresh-form onsubmit="return confirm(<?= h(json_encode(co_t('Delete this payment record?'), JSON_UNESCAPED_UNICODE)) ?>);">
+                      <form method="post" action="scripts/custom_orders/delete_payment.php" class="mb-0" data-scroll-target="#custom-order-payments-block" data-custom-detail-refresh-form onsubmit="return confirm('Delete this payment record?');">
                         <input type="hidden" name="custom_order_id" value="<?= (int) $selectedOrder['id'] ?>">
                         <input type="hidden" name="payment_id" value="<?= (int) $paymentId ?>">
-                        <button type="submit" class="btn btn-outline-danger btn-xs" title="<?= co_e('Delete payment') ?>"><i class="fas fa-trash-alt"></i></button>
+                        <button type="submit" class="btn btn-outline-danger btn-xs" title="Delete payment"><i class="fas fa-trash-alt"></i></button>
                       </form>
                     </span>
                   </td>
@@ -5224,7 +5228,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
 
         <div id="custom-order-builder-panel" data-scroll-block class="custom-orders-panel mb-3<?= isset($invalidFields['items']) ? ' custom-panel-invalid' : '' ?>">
           <div class="panel-body">
-            <div class="custom-order-section-title"><?= co_e('3. Products') ?><?= customOrderHelp('products_block') ?></div>
+            <div class="custom-order-section-title">3. Products<?= customOrderHelp('products_block') ?></div>
             <?php $itemWorkflowStatusEnabled = false; ?>
             <?php $editOptions = $editItem ? (json_decode((string) $editItem['options_json'], true) ?: []) : []; ?>
             <?php $editInternalOptions = $editItem ? (json_decode((string) ($editItem['internal_options_json'] ?? ''), true) ?: []) : []; ?>
@@ -5273,17 +5277,17 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
               <div class="custom-item-builder-shell">
                 <div class="custom-builder-picker">
                   <div class="custom-builder-picker-label">
-                    <label><?= co_e('Product Type') ?><?= customOrderHelp('item_type_code') ?></label>
+                    <label>Product Type<?= customOrderHelp('item_type_code') ?></label>
                     <?php if ($editingAssignedGraphics): ?><input type="hidden" name="item_type_code" value="G"><?php endif; ?>
                     <select name="item_type_code" class="form-control form-control-sm custom-item-type-select" <?= $editingAssignedGraphics ? 'disabled' : $customExportDisabled ?>>
-                      <option value=""><?= co_e('Select product type...') ?></option>
-                      <?php foreach ($allowedTypes as $code => $label): ?><option value="<?= h($code) ?>" <?= ($currentBuilderType === $code) ? 'selected' : '' ?>><?= co_e($label) ?></option><?php endforeach; ?>
+                      <option value="">Select product type...</option>
+                      <?php foreach ($allowedTypes as $code => $label): ?><option value="<?= h($code) ?>" <?= ($currentBuilderType === $code) ? 'selected' : '' ?>><?= h($label) ?></option><?php endforeach; ?>
                     </select>
                   </div>
                   <div class="custom-builder-picker-label" data-graphics-subcategory-wrap <?= $currentBuilderDepartment === 'G' ? '' : 'hidden' ?>>
-                    <label><?= co_e('Graphics subcategory') ?><?= customOrderHelp('graphics_subcategory') ?></label>
+                    <label>Graphics subcategory<?= customOrderHelp('graphics_subcategory') ?></label>
                     <select name="graphics_subcategory" class="form-control form-control-sm custom-graphics-subcategory-select" <?= $customExportDisabled ?>>
-                      <option value=""><?= co_e('Graphics Kit') ?></option>
+                      <option value="">Graphics Kit</option>
                       <?php foreach ($graphicsSubcategoryLabels as $subcatCode => $subcatLabel): ?>
                         <option value="<?= h((string) $subcatCode) ?>" <?= $currentBuilderSubcategory === (string) $subcatCode ? 'selected' : '' ?>><?= h((string) $subcatLabel) ?></option>
                       <?php endforeach; ?>
@@ -5292,27 +5296,27 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                 </div>
 
                 <div class="custom-builder-order-shell" data-builder-body <?= $currentBuilderType === '' ? 'hidden' : '' ?>>
-                  <div class="custom-builder-subtitle"><?= co_e('Core Item Row') ?></div>
+                  <div class="custom-builder-subtitle">Core Item Row</div>
                   <div class="table-responsive">
                     <table class="table table-sm table-bordered mb-0 custom-builder-order-table">
                       <tbody>
                         <tr class="item-repeat-header-row">
-                          <th class="text-center"><?= co_e('Assigned') ?><?= customOrderHelp('item_assigned') ?></th>
-                          <th><?= co_e('Type') ?><?= customOrderHelp('item_type_code') ?></th>
-                          <th class="text-center"><?= co_e('Item name') ?><?= customOrderHelp('item_title') ?></th>
-                          <th><?= co_e('Qty') ?><?= customOrderHelp('item_qty') ?></th>
-                          <th><?= co_e('Price') ?><?= customOrderHelp('item_unit_price') ?></th>
-                          <th><?= co_e('Category Info') ?><?= customOrderHelp('item_category') ?></th>
-                          <th><?= co_e('Link') ?><?= customOrderHelp('item_link') ?></th>
-                          <th class="text-center"><?= co_e('Detail') ?><?= customOrderHelp('item_detail') ?></th>
-                          <th><?= co_e('Action') ?><?= customOrderHelp('item_action') ?></th>
-                          <th><?= co_e('Waiting') ?><?= customOrderHelp('item_waiting') ?></th>
-                          <th class="text-center"><?= co_e('Save') ?><?= customOrderHelp('item_save') ?></th>
-                          <th class="text-center"><?= co_e('Delete') ?><?= customOrderHelp('item_delete') ?></th>
+                          <th class="text-center">Assigned<?= customOrderHelp('item_assigned') ?></th>
+                          <th>Type<?= customOrderHelp('item_type_code') ?></th>
+                          <th class="text-center">Nazov<?= customOrderHelp('item_title') ?></th>
+                          <th>Qty<?= customOrderHelp('item_qty') ?></th>
+                          <th>Price<?= customOrderHelp('item_unit_price') ?></th>
+                          <th>Category Info<?= customOrderHelp('item_category') ?></th>
+                          <th>Link<?= customOrderHelp('item_link') ?></th>
+                          <th class="text-center">Detail<?= customOrderHelp('item_detail') ?></th>
+                          <th>Action<?= customOrderHelp('item_action') ?></th>
+                          <th>Waiting<?= customOrderHelp('item_waiting') ?></th>
+                          <th class="text-center">Save<?= customOrderHelp('item_save') ?></th>
+                          <th class="text-center">Delete<?= customOrderHelp('item_delete') ?></th>
                         </tr>
                         <tr class="item-info-row <?= $currentBuilderType !== '' ? 'item-type-' . h($currentBuilderType) : '' ?>" data-builder-row>
                           <td class="text-center" style="width:56px;">
-                            <span class="custom-builder-assigned-placeholder" title="<?= co_e('Lead owner / production assignment context') ?>">
+                            <span class="custom-builder-assigned-placeholder" title="Lead owner / production assignment context">
                               <?= h($selectedOrder['owner_name'] ? strtoupper(substr((string) $selectedOrder['owner_name'], 0, 1)) : '-') ?>
                             </span>
                           </td>
@@ -5320,10 +5324,10 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                             <span class="custom-builder-type-badge" data-builder-type-badge><?= h($currentBuilderType !== '' ? $currentBuilderType : '?') ?></span>
                           </td>
                           <td style="min-width:280px;">
-                            <input type="text" name="title" class="form-control form-control-sm mb-1" value="<?= h($builderTitleValue) ?>" placeholder="<?= co_e('Product name') ?>" required <?= $builderFittingDefaultAttr ?> <?= $customExportDisabled ?>>
+                            <input type="text" name="title" class="form-control form-control-sm mb-1" value="<?= h($builderTitleValue) ?>" placeholder="Product name" required <?= $builderFittingDefaultAttr ?> <?= $customExportDisabled ?>>
                             <div class="custom-existing-item-meta-edit">
                               <input type="text" name="sku" class="form-control form-control-sm" value="<?= h($editItem['sku'] ?? '') ?>" placeholder="SKU / MANUAL" <?= $customExportDisabled ?>>
-                              <input type="text" name="custom_label" class="form-control form-control-sm" value="<?= h($editItem['custom_label'] ?? '') ?>" placeholder="<?= co_e('Custom label') ?>" <?= $customExportDisabled ?>>
+                              <input type="text" name="custom_label" class="form-control form-control-sm" value="<?= h($editItem['custom_label'] ?? '') ?>" placeholder="Custom label" <?= $customExportDisabled ?>>
                             </div>
                           </td>
                           <td style="width:72px;">
@@ -5340,15 +5344,15 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                               <input type="hidden" name="category_model" value="<?= h($builderCategoryFields['category_model'] ?? '') ?>">
                               <input type="hidden" name="category_year_range" value="<?= h($builderCategoryFields['category_year_range'] ?? '') ?>">
                               <input type="hidden" name="category_modelcode" value="<?= h($builderCategoryFields['category_modelcode'] ?? '') ?>">
-                              <button type="button" class="btn btn-sm btn-outline-info custom-category-info-trigger<?= $builderCategoryInfo === '' ? ' is-empty' : '' ?>" title="<?= co_e('Select or change Brand, Model, Year range and Model Code') ?>" <?= $customExportDisabled ?>>
-                                <span class="custom-category-info-text"><?= h($builderCategoryInfo !== '' ? $builderCategoryInfo : co_t('Select Brand / Model / Year / Model Code')) ?></span>
+                              <button type="button" class="btn btn-sm btn-outline-info custom-category-info-trigger<?= $builderCategoryInfo === '' ? ' is-empty' : '' ?>" title="Select or change Brand, Model, Year range and Model Code" <?= $customExportDisabled ?>>
+                                <span class="custom-category-info-text"><?= h($builderCategoryInfo !== '' ? $builderCategoryInfo : 'Select Brand / Model / Year / Model Code') ?></span>
                                 <i class="fas fa-chevron-right" aria-hidden="true"></i>
                               </button>
                             </div>
                             <div class="custom-existing-item-upsell-edit">
                               <div class="form-check mb-0">
                                 <input class="form-check-input" type="checkbox" name="is_upsell" id="is_upsell" value="1" <?= (int) ($editItem['is_upsell'] ?? 0) === 1 ? 'checked' : '' ?> <?= $customExportDisabled ?>>
-                                <label class="form-check-label" for="is_upsell"><?= co_e('Upsell') ?><?= customOrderHelp('item_is_upsell') ?></label>
+                                <label class="form-check-label" for="is_upsell">Upsell<?= customOrderHelp('item_is_upsell') ?></label>
                               </div>
                             </div>
                           </td>
@@ -5356,12 +5360,12 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                             <button type="button" class="btn btn-sm btn-outline-info custom-builder-link-btn" disabled><i class="fas fa-external-link-alt"></i></button>
                           </td>
                           <td class="text-center" style="width:92px;">
-                            <button type="button" class="btn btn-xs btn-outline-info custom-builder-mini-btn" disabled><?= co_e('Detail') ?></button>
+                            <button type="button" class="btn btn-xs btn-outline-info custom-builder-mini-btn" disabled>Detail</button>
                           </td>
                           <td style="min-width:140px;">
-                            <select name="item_status" class="form-control form-control-sm custom-item-status-select<?= $itemWorkflowStatusEnabled ? '' : ' is-workflow-disabled' ?>" data-status-dynamic="1" <?= $itemWorkflowStatusEnabled ? '' : 'disabled aria-disabled="true" title="' . co_e('Item workflow is disabled in Custom Orders.') . '"' ?>>
+                            <select name="item_status" class="form-control form-control-sm custom-item-status-select<?= $itemWorkflowStatusEnabled ? '' : ' is-workflow-disabled' ?>" data-status-dynamic="1" <?= $itemWorkflowStatusEnabled ? '' : 'disabled aria-disabled="true" title="Item workflow is disabled in Custom Orders."' ?>>
                               <?php if (!$itemWorkflowStatusEnabled): ?>
-                                <option value="" data-color="#6c757d" selected><?= co_e('Disabled in Custom Orders') ?></option>
+                                <option value="" data-color="#6c757d" selected>Disabled in Custom Orders</option>
                               <?php else: ?>
                               <?php foreach ($builderStatusDefinitions as $statusCode => $statusMeta): ?>
                                 <option value="<?= h($statusCode) ?>" data-color="<?= h((string) ($statusMeta['color'] ?? '')) ?>" <?= $builderCurrentStatus === $statusCode ? 'selected' : '' ?>><?= h((string) ($statusMeta['label'] ?? $statusCode)) ?></option>
@@ -5371,7 +5375,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                           </td>
                           <td style="min-width:170px;">
                             <div class="input-group input-group-sm mb-1">
-                              <input type="text" class="form-control form-control-sm" placeholder="<?= co_e('What are we waiting for?') ?>" disabled>
+                              <input type="text" class="form-control form-control-sm" placeholder="Na co cakame?" disabled>
                               <div class="input-group-append">
                                 <button type="button" class="btn btn-outline-success" disabled><i class="fas fa-save"></i></button>
                               </div>
@@ -5379,10 +5383,10 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                             <input type="date" class="form-control form-control-sm" disabled>
                           </td>
                           <td class="text-center" style="width:52px;">
-                            <button type="submit" data-builder-body <?= $currentBuilderType === '' ? 'hidden' : '' ?> class="btn btn-xs btn-outline-success custom-builder-mini-btn" <?= $customExportDisabled ?>><?= co_e('Save') ?></button>
+                            <button type="submit" data-builder-body <?= $currentBuilderType === '' ? 'hidden' : '' ?> class="btn btn-xs btn-outline-success custom-builder-mini-btn" <?= $customExportDisabled ?>>Save</button>
                           </td>
                           <td class="text-center" style="width:58px;">
-                            <button type="button" class="btn btn-xs btn-outline-danger custom-builder-mini-btn" disabled><?= co_e('Delete') ?></button>
+                            <button type="button" class="btn btn-xs btn-outline-danger custom-builder-mini-btn" disabled>Delete</button>
                           </td>
                         </tr>
 
@@ -5408,7 +5412,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                                   <div class="g-options-bar">
                                     <?php foreach ($filteredDefinitions as $definition): ?>
                                       <label class="product-spec-label">
-                                        <span class="product-spec-label-title"><?= co_e((string) $definition['label']) ?></span>
+                                        <span class="product-spec-label-title"><?= h($definition['label']) ?></span>
                                         <?= customOrderRenderSpecFieldInput($conn, $definition, $editOptions, $selectedOrder) ?>
                                       </label>
                                     <?php endforeach; ?>
@@ -5439,7 +5443,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
             </form>
             <div class="custom-optical-divider"></div>
 
-            <div class="custom-field-cluster-title"><?= co_e('Existing Items And Upsells') ?><?= customOrderHelp('products_block') ?></div>
+            <div class="custom-field-cluster-title">Existing Items And Upsells<?= customOrderHelp('products_block') ?></div>
             <div class="custom-existing-items">
               <?php
               $inlineGraphicsDefinitions = [];
@@ -5506,27 +5510,27 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                     <table class="table table-sm table-bordered mb-0 custom-builder-order-table">
                       <tbody>
                         <tr class="item-repeat-header-row">
-                          <th class="text-center"><?= co_e('Assigned') ?><?= customOrderHelp('item_assigned') ?></th>
-                          <th><?= co_e('Type') ?><?= customOrderHelp('item_type_code') ?></th>
-                          <th class="text-center"><?= co_e('Item name') ?><?= customOrderHelp('item_title') ?></th>
-                          <th><?= co_e('Qty') ?><?= customOrderHelp('item_qty') ?></th>
-                          <th><?= co_e('Price') ?><?= customOrderHelp('item_unit_price') ?></th>
-                          <th><?= co_e('Category Info') ?><?= customOrderHelp('item_category') ?></th>
-                          <th><?= co_e('Link') ?><?= customOrderHelp('item_link') ?></th>
-                          <th class="text-center"><?= co_e('Detail') ?><?= customOrderHelp('item_detail') ?></th>
-                          <th><?= co_e('Action') ?><?= customOrderHelp('item_action') ?></th>
-                          <th><?= co_e('Waiting') ?><?= customOrderHelp('item_waiting') ?></th>
-                          <th class="text-center"><?= co_e('Save') ?><?= customOrderHelp('item_save') ?></th>
-                          <th class="text-center"><?= co_e('Delete') ?><?= customOrderHelp('item_delete') ?></th>
+                          <th class="text-center">Assigned<?= customOrderHelp('item_assigned') ?></th>
+                          <th>Type<?= customOrderHelp('item_type_code') ?></th>
+                          <th class="text-center">Nazov<?= customOrderHelp('item_title') ?></th>
+                          <th>Qty<?= customOrderHelp('item_qty') ?></th>
+                          <th>Price<?= customOrderHelp('item_unit_price') ?></th>
+                          <th>Category Info<?= customOrderHelp('item_category') ?></th>
+                          <th>Link<?= customOrderHelp('item_link') ?></th>
+                          <th class="text-center">Detail<?= customOrderHelp('item_detail') ?></th>
+                          <th>Action<?= customOrderHelp('item_action') ?></th>
+                          <th>Waiting<?= customOrderHelp('item_waiting') ?></th>
+                          <th class="text-center">Save<?= customOrderHelp('item_save') ?></th>
+                          <th class="text-center">Delete<?= customOrderHelp('item_delete') ?></th>
                         </tr>
                         <tr class="item-info-row item-type-<?= h($itemTypeCode) ?>">
                           <td class="text-center" style="width:74px;">
                             <span class="custom-item-assignment-cell">
                               <?php if ($itemAssignmentEmployeeId > 0): ?>
                                 <?php if ($itemAssignmentPhoto !== ''): ?>
-                                  <img src="images/<?= h($itemAssignmentPhoto) ?>" class="custom-order-item-assignee-avatar" alt="<?= h($itemAssignmentName ?: co_t('Assigned')) ?>" title="<?= h($itemAssignmentName ?: co_t('Assigned')) ?>">
+                                  <img src="images/<?= h($itemAssignmentPhoto) ?>" class="custom-order-item-assignee-avatar" alt="<?= h($itemAssignmentName ?: 'Assigned') ?>" title="<?= h($itemAssignmentName ?: 'Assigned') ?>">
                                 <?php else: ?>
-                                  <span class="custom-order-item-assignee-fallback" title="<?= h($itemAssignmentName ?: co_t('Assigned')) ?>"><?= h($itemAssignmentInitials !== '' ? $itemAssignmentInitials : '?') ?></span>
+                                  <span class="custom-order-item-assignee-fallback" title="<?= h($itemAssignmentName ?: 'Assigned') ?>"><?= h($itemAssignmentInitials !== '' ? $itemAssignmentInitials : '?') ?></span>
                                 <?php endif; ?>
                               <?php else: ?>
                                 <span class="text-muted">—</span>
@@ -5538,16 +5542,16 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                             <?php if ($itemDescriptionJob && !$itemGraphicsSubcategoryEditable): ?><div class="small mt-1"><?= h($graphicsSubcategoryLabels[$itemSubcategory]) ?></div><?php endif; ?>
                           </td>
                           <td style="min-width:280px;">
-                            <input type="text" name="title" class="form-control form-control-sm mb-1" value="<?= h($item['title']) ?>" placeholder="<?= co_e('Product name') ?>" required <?= $customExportDisabled ?>>
+                            <input type="text" name="title" class="form-control form-control-sm mb-1" value="<?= h($item['title']) ?>" placeholder="Product name" required <?= $customExportDisabled ?>>
                             <div class="custom-existing-item-meta-edit">
                               <input name="sku" class="form-control form-control-sm" value="<?= h($item['sku'] ?: 'MANUAL') ?>" placeholder="SKU" <?= $customExportDisabled ?>>
-                              <input name="custom_label" class="form-control form-control-sm" value="<?= h($item['custom_label']) ?>" placeholder="<?= co_e('Custom label') ?>" <?= $customExportDisabled ?>>
+                              <input name="custom_label" class="form-control form-control-sm" value="<?= h($item['custom_label']) ?>" placeholder="Custom label" <?= $customExportDisabled ?>>
                             </div>
                             <?php if ($itemGraphicsSubcategoryEditable): ?>
                               <label class="d-flex flex-wrap align-items-center mt-1 mb-0">
-                                <span class="small mr-2"><?= co_e('Graphics subcategory') ?></span>
+                                <span class="small mr-2">Graphics subcategory</span>
                                 <select name="graphics_subcategory" class="form-control form-control-sm w-auto custom-graphics-subcategory-select" data-inline-graphics-subcategory>
-                                  <option value=""><?= co_e('Graphics Kit') ?></option>
+                                  <option value="">Graphics Kit</option>
                                   <?php foreach ($graphicsSubcategoryLabels as $subcatCode => $subcatLabel): ?>
                                     <option value="<?= h($subcatCode) ?>" <?= $itemSubcategory === $subcatCode ? 'selected' : '' ?>><?= h($subcatLabel) ?></option>
                                   <?php endforeach; ?>
@@ -5565,22 +5569,22 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                                 <input type="hidden" name="category_model" value="<?= h($itemCategoryFields['category_model'] ?? '') ?>">
                                 <input type="hidden" name="category_year_range" value="<?= h($itemCategoryFields['category_year_range'] ?? '') ?>">
                                 <input type="hidden" name="category_modelcode" value="<?= h($itemCategoryFields['category_modelcode'] ?? '') ?>">
-                                <button type="button" class="btn btn-sm btn-outline-info custom-category-info-trigger<?= $itemCategoryInfo === '' ? ' is-empty' : '' ?>" title="<?= co_e('Select or change Brand, Model, Year range and Model Code') ?>" <?= $customExportDisabled ?>>
-                                  <span class="custom-category-info-text"><?= h($itemCategoryInfo !== '' ? $itemCategoryInfo : co_t('Select Brand / Model / Year / Model Code')) ?></span>
+                                <button type="button" class="btn btn-sm btn-outline-info custom-category-info-trigger<?= $itemCategoryInfo === '' ? ' is-empty' : '' ?>" title="Select or change Brand, Model, Year range and Model Code" <?= $customExportDisabled ?>>
+                                  <span class="custom-category-info-text"><?= h($itemCategoryInfo !== '' ? $itemCategoryInfo : 'Select Brand / Model / Year / Model Code') ?></span>
                                   <i class="fas fa-chevron-right" aria-hidden="true"></i>
                                 </button>
                               </div>
                             <?php endif; ?>
                             <div class="custom-existing-item-upsell-edit">
-                              <div class="form-check mb-0"><input class="form-check-input" type="checkbox" name="is_upsell" id="inline-upsell-<?= (int) $item['id'] ?>" value="1" <?= (int) $item['is_upsell'] === 1 ? 'checked' : '' ?> <?= $customExportDisabled ?>><label class="form-check-label" for="inline-upsell-<?= (int) $item['id'] ?>"><?= co_e('Upsell') ?><?= customOrderHelp('item_is_upsell') ?></label></div>
+                              <div class="form-check mb-0"><input class="form-check-input" type="checkbox" name="is_upsell" id="inline-upsell-<?= (int) $item['id'] ?>" value="1" <?= (int) $item['is_upsell'] === 1 ? 'checked' : '' ?> <?= $customExportDisabled ?>><label class="form-check-label" for="inline-upsell-<?= (int) $item['id'] ?>">Upsell<?= customOrderHelp('item_is_upsell') ?></label></div>
                             </div>
                           </td>
                           <td class="text-center" style="width:76px;"><button type="button" class="btn btn-sm btn-outline-info custom-builder-link-btn" disabled><i class="fas fa-external-link-alt"></i></button></td>
-                          <td class="text-center" style="width:92px;"><button type="button" class="btn btn-xs btn-outline-info custom-builder-mini-btn" data-toggle="modal" data-target="#<?= h($itemModalId) ?>"><?= co_e('Detail') ?></button></td>
+                          <td class="text-center" style="width:92px;"><button type="button" class="btn btn-xs btn-outline-info custom-builder-mini-btn" data-toggle="modal" data-target="#<?= h($itemModalId) ?>">Detail</button></td>
                           <td style="min-width:160px;">
-                            <select name="item_status" class="form-control form-control-sm custom-item-status-select<?= $itemWorkflowStatusEnabled ? '' : ' is-workflow-disabled' ?>" <?= $itemWorkflowStatusEnabled ? '' : 'disabled aria-disabled="true" title="' . co_e('Item workflow is disabled in Custom Orders.') . '"' ?>>
+                            <select name="item_status" class="form-control form-control-sm custom-item-status-select<?= $itemWorkflowStatusEnabled ? '' : ' is-workflow-disabled' ?>" <?= $itemWorkflowStatusEnabled ? '' : 'disabled aria-disabled="true" title="Item workflow is disabled in Custom Orders."' ?>>
                               <?php if (!$itemWorkflowStatusEnabled): ?>
-                                <option value="" data-color="#6c757d" selected><?= co_e('Disabled in Custom Orders') ?></option>
+                                <option value="" data-color="#6c757d" selected>Disabled in Custom Orders</option>
                               <?php else: ?>
                               <?php foreach ($itemStatusDefinitions as $statusCode => $statusMeta): ?>
                                 <option value="<?= h($statusCode) ?>" data-color="<?= h((string) ($statusMeta['color'] ?? '')) ?>" <?= $itemCurrentStatus === $statusCode ? 'selected' : '' ?>><?= h((string) ($statusMeta['label'] ?? $statusCode)) ?></option>
@@ -5589,14 +5593,14 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                             </select>
                           </td>
                           <td style="min-width:170px;">
-                            <div class="input-group input-group-sm mb-1"><input class="form-control form-control-sm" placeholder="<?= co_e('What are we waiting for?') ?>" disabled><div class="input-group-append"><button type="button" class="btn btn-outline-success" disabled><i class="fas fa-save"></i></button></div></div>
+                            <div class="input-group input-group-sm mb-1"><input class="form-control form-control-sm" placeholder="Na čo čakáme?" disabled><div class="input-group-append"><button type="button" class="btn btn-outline-success" disabled><i class="fas fa-save"></i></button></div></div>
                             <input type="date" class="form-control form-control-sm" disabled>
                           </td>
                           <td class="text-center" style="width:58px;">
-                            <button type="submit" class="btn btn-xs btn-outline-success" <?= $customExportDisabled ?>><?= co_e('Save') ?></button>
+                            <button type="submit" class="btn btn-xs btn-outline-success" <?= $customExportDisabled ?>>Save</button>
                           </td>
                           <td class="text-center" style="width:62px;">
-                            <?php if ($customOrdersCanDeleteItems): ?><button type="submit" form="<?= h($itemDeleteFormId) ?>" class="btn btn-xs btn-outline-danger" <?= $customExportDisabled ?>><?= co_e('Delete') ?></button><?php else: ?><button type="button" class="btn btn-xs btn-outline-danger" disabled title="<?= co_e('No permission to delete custom order items') ?>"><?= co_e('Delete') ?></button><?php endif; ?>
+                            <?php if ($customOrdersCanDeleteItems): ?><button type="submit" form="<?= h($itemDeleteFormId) ?>" class="btn btn-xs btn-outline-danger" <?= $customExportDisabled ?>>Delete</button><?php else: ?><button type="button" class="btn btn-xs btn-outline-danger" disabled title="No permission to delete custom order items">Delete</button><?php endif; ?>
                           </td>
                         </tr>
 
@@ -5606,7 +5610,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                               <?php foreach ($itemDefinitions as $itemDefinition): ?>
                                 <?php $subcategories = $itemDefinition['inline_subcategories'] ?? null; ?>
                                 <label class="product-spec-label" <?php if ($subcategories !== null): ?>data-graphics-subcategories="<?= h(implode('|', $subcategories)) ?>" <?= in_array($itemSubcategory, $subcategories, true) ? '' : 'hidden' ?><?php endif; ?>>
-                                  <span class="product-spec-label-title"><?= co_e((string) $itemDefinition['label']) ?></span>
+                                  <span class="product-spec-label-title"><?= h($itemDefinition['label']) ?></span>
                                   <?= customOrderRenderSpecFieldInput($conn, $itemDefinition, $itemOptions, $selectedOrder) ?>
                                 </label>
                               <?php endforeach; ?>
@@ -5625,12 +5629,12 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                   </div>
                 </div>
                 </form>
-                <form method="post" action="scripts/custom_orders/delete_item.php" id="<?= h($itemDeleteFormId) ?>" class="d-none" data-scroll-target="#custom-order-builder-panel" onsubmit="return confirm(<?= h(json_encode(co_t('Delete this custom order item?'), JSON_UNESCAPED_UNICODE)) ?>);" <?= $customExportFormAttr ?>>
+                <form method="post" action="scripts/custom_orders/delete_item.php" id="<?= h($itemDeleteFormId) ?>" class="d-none" data-scroll-target="#custom-order-builder-panel" onsubmit="return confirm('Delete this custom order item?');" <?= $customExportFormAttr ?>>
                   <input type="hidden" name="custom_order_id" value="<?= (int) $selectedOrder['id'] ?>">
                   <input type="hidden" name="custom_item_id" value="<?= (int) $item['id'] ?>">
                 </form>
               <?php endforeach; ?>
-              <?php if (empty($selectedOrder['items'])): ?><div class="text-muted"><?= co_e('No products added yet.') ?></div><?php endif; ?>
+              <?php if (empty($selectedOrder['items'])): ?><div class="text-muted">No products added yet.</div><?php endif; ?>
             </div>
 
             <?php foreach ($selectedOrder['items'] as $item): ?>
@@ -5660,17 +5664,17 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                         </h5>
                         <div class="modal-subtitle">
                           <span class="custom-item-type-chip"><?= h($modalItemTypeCode !== '' ? $modalItemTypeCode : '-') ?></span>
-                          <span><?= h($modalDescriptionJob ? $graphicsSubcategoryLabels[$modalSubcategory] : co_t('Custom item detail')) ?></span>
+                          <span><?= h($modalDescriptionJob ? $graphicsSubcategoryLabels[$modalSubcategory] : 'Custom item detail') ?></span>
                         </div>
                       </div>
-                      <button type="button" class="close text-white" data-dismiss="modal" aria-label="<?= co_e('Close') ?>">
+                      <button type="button" class="close text-white" data-dismiss="modal" aria-label="Close">
                         <span aria-hidden="true">&times;</span>
                       </button>
                     </div>
                     <div class="modal-body">
                       <div class="custom-item-summary">
                         <div class="custom-item-summary-card">
-                          <div class="custom-item-summary-card-label"><?= co_e('Type') ?></div>
+                          <div class="custom-item-summary-card-label">Type</div>
                           <div class="custom-item-summary-card-value"><?= h($item['item_type_code']) ?></div>
                         </div>
                         <div class="custom-item-summary-card">
@@ -5678,11 +5682,11 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                           <div class="custom-item-summary-card-value"><?= h($item['sku'] ?: '-') ?></div>
                         </div>
                         <div class="custom-item-summary-card">
-                          <div class="custom-item-summary-card-label"><?= co_e('Qty') ?></div>
+                          <div class="custom-item-summary-card-label">Qty</div>
                           <div class="custom-item-summary-card-value"><?= (int) $item['qty'] ?></div>
                         </div>
                         <div class="custom-item-summary-card">
-                          <div class="custom-item-summary-card-label"><?= co_e('Unit price') ?></div>
+                          <div class="custom-item-summary-card-label">Unit price</div>
                           <div class="custom-item-summary-card-value"><?= number_format((float) $item['unit_price'], 2) ?>
                           </div>
                         </div>
@@ -5690,27 +5694,27 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
 
                       <div class="custom-item-sections">
                         <div class="custom-item-section">
-                          <div class="custom-item-section-title"><i class="fas fa-info-circle" aria-hidden="true"></i><span><?= co_e('Core Info') ?></span></div>
+                          <div class="custom-item-section-title"><i class="fas fa-info-circle" aria-hidden="true"></i><span>Core Info</span></div>
                           <div class="custom-item-detail-grid">
                             <div class="custom-item-detail-row is-full">
-                              <div class="custom-item-detail-label"><?= co_e('Title') ?></div>
+                              <div class="custom-item-detail-label">Title</div>
                               <div class="custom-item-detail-value"><?= h($item['title']) ?></div>
                             </div>
                             <div class="custom-item-detail-row is-full">
-                              <div class="custom-item-detail-label"><?= co_e('Custom label') ?></div>
+                              <div class="custom-item-detail-label">Custom label</div>
                               <div class="custom-item-detail-value"><?= h($item['custom_label'] ?: '-') ?></div>
                             </div>
                             <?php if (!$modalDescriptionJob): ?>
                               <div class="custom-item-detail-row is-full">
-                                <div class="custom-item-detail-label"><?= co_e('Category info') ?></div>
+                                <div class="custom-item-detail-label">Category info</div>
                                 <div class="custom-item-detail-value"><?= h($itemCategoryInfo ?: '-') ?></div>
                               </div>
                               <div class="custom-item-detail-row">
-                                <div class="custom-item-detail-label"><?= co_e('Rider name') ?></div>
+                                <div class="custom-item-detail-label">Rider name</div>
                                 <div class="custom-item-detail-value"><?= h((string) ($itemOptions['name'] ?? '-')) ?></div>
                               </div>
                               <div class="custom-item-detail-row">
-                                <div class="custom-item-detail-label"><?= co_e('Rider number') ?></div>
+                                <div class="custom-item-detail-label">Rider number</div>
                                 <div class="custom-item-detail-value"><?= h((string) ($itemOptions['number'] ?? '-')) ?></div>
                               </div>
                             <?php endif; ?>
@@ -5718,29 +5722,30 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                         </div>
 
                         <div class="custom-item-section">
-                          <div class="custom-item-section-title"><i class="fas fa-tags" aria-hidden="true"></i><span><?= co_e('Sales Flags') ?></span></div>
+                          <div class="custom-item-section-title"><i class="fas fa-tags" aria-hidden="true"></i><span>Sales Flags</span></div>
                           <div class="custom-item-meta-list">
                             <div class="custom-item-meta-pill">
-                              <strong><?= co_e('Upsell') ?></strong><span><?= (int) $item['is_upsell'] === 1 ? co_t('Yes') : co_t('No') ?></span></div>
-                            <div class="custom-item-meta-pill"><strong><?= co_e('Upsell source') ?></strong><span><?= h((string) ($item['upsell_source'] ?? '-')) ?></span></div>
+                              <strong>Upsell</strong><span><?= (int) $item['is_upsell'] === 1 ? 'Yes' : 'No' ?></span></div>
+                            <div class="custom-item-meta-pill"><strong>Upsell
+                                source</strong><span><?= h((string) ($item['upsell_source'] ?? '-')) ?></span></div>
                           </div>
                         </div>
                       </div>
 
                       <div class="custom-item-sections mt-3">
                         <div class="custom-item-section">
-                          <div class="custom-item-section-title"><i class="fas fa-sliders-h" aria-hidden="true"></i><span><?= co_e('Specification') ?></span></div>
+                          <div class="custom-item-section-title"><i class="fas fa-sliders-h" aria-hidden="true"></i><span>Specification</span></div>
                           <div class="custom-item-detail-grid">
                             <?php if ($itemSpecificationRows): ?>
                               <?php foreach ($itemSpecificationRows as $specRow): ?>
                                 <div class="custom-item-detail-row">
-                                  <div class="custom-item-detail-label"><?= co_e((string) ($specRow['label'] ?? '')) ?></div>
+                                  <div class="custom-item-detail-label"><?= h((string) ($specRow['label'] ?? '')) ?></div>
                                   <div class="custom-item-detail-value"><?= h((string) ($specRow['value'] ?? '-')) ?></div>
                                 </div>
                               <?php endforeach; ?>
                             <?php else: ?>
                               <div class="custom-item-detail-row is-full">
-                                <div class="custom-item-detail-label"><?= co_e('Specification') ?></div>
+                                <div class="custom-item-detail-label">Specification</div>
                                 <div class="custom-item-detail-value">-</div>
                               </div>
                             <?php endif; ?>
@@ -5749,14 +5754,14 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
 
                         <?php if ($modalDescriptionJob): ?>
                           <div class="custom-item-section">
-                            <div class="custom-item-section-title"><i class="fas fa-pen" aria-hidden="true"></i><span><?= co_e('Production description') ?></span></div>
+                            <div class="custom-item-section-title"><i class="fas fa-pen" aria-hidden="true"></i><span>Production description</span></div>
                             <div class="custom-item-note-box"><?= customOrderFormatMultiline((string) ($itemOptions[PRODUCT_SPEC_PRODUCTION_DESCRIPTION_KEY] ?? '')) ?></div>
                           </div>
                         <?php endif; ?>
                       </div>
                     </div>
                     <div class="modal-footer">
-                      <button type="button" class="btn btn-secondary btn-sm" data-dismiss="modal"><?= co_e('Close') ?></button>
+                      <button type="button" class="btn btn-secondary btn-sm" data-dismiss="modal">Close</button>
                     </div>
                   </div>
                 </div>
@@ -5768,39 +5773,39 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                 <div class="modal-content">
                   <div class="modal-header">
                     <div>
-                      <h5 class="modal-title mb-1"><?= co_e('Select Category Info') ?></h5>
-                      <div class="small text-muted"><?= co_e('Choose compatibility in the same order as in Product Chart.') ?></div>
+                      <h5 class="modal-title mb-1">Select Category Info</h5>
+                      <div class="small text-muted">Choose compatibility in the same order as in Product Chart.</div>
                     </div>
-                    <button type="button" class="close text-white" data-dismiss="modal" aria-label="<?= co_e('Close') ?>"><span aria-hidden="true">&times;</span></button>
+                    <button type="button" class="close text-white" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
                   </div>
                   <div class="modal-body">
                     <div class="custom-category-picker-steps">
                       <div class="custom-category-picker-step">
-                        <label><span class="custom-category-picker-step-number">1</span> <?= co_e('Brand') ?><?= customOrderHelp('category_brand') ?></label>
+                        <label><span class="custom-category-picker-step-number">1</span> Brand<?= customOrderHelp('category_brand') ?></label>
                         <select class="form-control form-control-sm" data-category-brand>
-                          <option value=""><?= co_e('Loading brands...') ?></option>
+                          <option value="">Loading brands...</option>
                         </select>
                       </div>
                       <div class="custom-category-picker-step">
-                        <label><span class="custom-category-picker-step-number">2</span> <?= co_e('Model') ?><?= customOrderHelp('category_model') ?></label>
+                        <label><span class="custom-category-picker-step-number">2</span> Model<?= customOrderHelp('category_model') ?></label>
                         <select class="form-control form-control-sm" data-category-model disabled>
-                          <option value=""><?= co_e('Select brand first') ?></option>
+                          <option value="">Select brand first</option>
                         </select>
                       </div>
                       <div class="custom-category-picker-step">
-                        <label><span class="custom-category-picker-step-number">3</span> <?= co_e('Year range / Model Code') ?><?= customOrderHelp('category_year_range') ?></label>
+                        <label><span class="custom-category-picker-step-number">3</span> Year range / Model Code<?= customOrderHelp('category_year_range') ?></label>
                         <select class="form-control form-control-sm" data-category-year disabled>
-                          <option value=""><?= co_e('Select model first') ?></option>
+                          <option value="">Select model first</option>
                         </select>
                       </div>
                     </div>
-                    <div class="custom-category-picker-preview" data-category-preview><?= co_e('Select Brand, Model and Year range to load Model Code.') ?></div>
+                    <div class="custom-category-picker-preview" data-category-preview>Select Brand, Model and Year range to load Model Code.</div>
                     <div class="small text-danger mt-2" data-category-error hidden></div>
                   </div>
                   <div class="modal-footer">
-                    <button type="button" class="btn btn-sm btn-outline-danger mr-auto" data-category-clear><?= co_e('Clear Category Info') ?></button>
-                    <button type="button" class="btn btn-sm btn-secondary" data-dismiss="modal"><?= co_e('Cancel') ?></button>
-                    <button type="button" class="btn btn-sm btn-success" data-category-apply disabled><?= co_e('Apply') ?></button>
+                    <button type="button" class="btn btn-sm btn-outline-danger mr-auto" data-category-clear>Clear Category Info</button>
+                    <button type="button" class="btn btn-sm btn-secondary" data-dismiss="modal">Cancel</button>
+                    <button type="button" class="btn btn-sm btn-success" data-category-apply disabled>Apply</button>
                   </div>
                 </div>
               </div>
@@ -5821,10 +5826,10 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
         ?>
         <div id="custom-order-notes-panel" data-scroll-block data-custom-collapsible-panel data-section-key="notes" data-order-id="<?= (int) $selectedOrder['id'] ?>" data-focus-note-id="<?= (int) $focusNoteId ?>" data-default-expanded="<?= $notesDefaultExpanded ? '1' : '0' ?>" class="custom-orders-panel custom-collapsible-panel mb-3<?= $notesDefaultExpanded ? ' is-expanded' : '' ?>">
           <button type="button" class="custom-collapsible-toggle" data-custom-collapsible-toggle aria-expanded="<?= $notesDefaultExpanded ? 'true' : 'false' ?>">
-            <span class="custom-collapsible-toggle-title"><i class="fas fa-comment-alt" aria-hidden="true"></i><?= co_e('4. Append-Only Notes') ?><?= customOrderHelp('notes_block') ?></span>
+            <span class="custom-collapsible-toggle-title"><i class="fas fa-comment-alt" aria-hidden="true"></i>4. Append-Only Notes<?= customOrderHelp('notes_block') ?></span>
             <span class="custom-collapsible-toggle-meta">
               <span class="badge badge-info"><?= count($visibleDiscussionNotes) ?></span>
-              <span><?= co_e('messages') ?></span>
+              <span>messages</span>
               <i class="fas fa-chevron-down custom-collapsible-toggle-chevron" aria-hidden="true"></i>
             </span>
           </button>
@@ -5867,28 +5872,28 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                       <div class="custom-note-entry-meta">
                         <span><?= h((string) ($note['created_at'] ?? '')) ?></span>
                         <span class="custom-note-entry-actions">
-                          <?php if (!empty($note['updated_at'])): ?><span class="custom-note-audit-badge"><?= co_e('Edited') ?></span><?php endif; ?>
-                          <?php if ($noteIsDeleted): ?><span class="custom-note-audit-badge is-deleted"><?= co_e('Deleted') ?></span><?php endif; ?>
-                          <?php if (!$noteIsDeleted && !$noteHasReply): ?><button type="button" class="custom-note-reply-button" data-note-reply-toggle data-reply-form="#<?= h($replyFormId) ?>"><?= co_e('Reply') ?></button><?php endif; ?>
+                          <?php if (!empty($note['updated_at'])): ?><span class="custom-note-audit-badge">Edited</span><?php endif; ?>
+                          <?php if ($noteIsDeleted): ?><span class="custom-note-audit-badge is-deleted">Deleted</span><?php endif; ?>
+                          <?php if (!$noteIsDeleted && !$noteHasReply): ?><button type="button" class="custom-note-reply-button" data-note-reply-toggle data-reply-form="#<?= h($replyFormId) ?>">Reply</button><?php endif; ?>
                           <?php if ($noteCanModify): ?>
-                            <button type="button" class="custom-note-reply-button" data-note-edit-toggle data-edit-form="#<?= h($editFormId) ?>"><?= co_e('Edit') ?></button>
-                            <form method="post" action="scripts/custom_orders/delete_note.php" data-scroll-target="#custom-order-notes-panel" onsubmit="return confirm(<?= h(json_encode(co_t('Delete this note?'), JSON_UNESCAPED_UNICODE)) ?>);">
+                            <button type="button" class="custom-note-reply-button" data-note-edit-toggle data-edit-form="#<?= h($editFormId) ?>">Edit</button>
+                            <form method="post" action="scripts/custom_orders/delete_note.php" data-scroll-target="#custom-order-notes-panel" onsubmit="return confirm('Delete this note?');">
                               <input type="hidden" name="custom_order_id" value="<?= (int) $selectedOrder['id'] ?>">
                               <input type="hidden" name="note_id" value="<?= (int) $noteId ?>">
-                              <button type="submit" class="custom-note-reply-button text-danger"><?= co_e('Delete') ?></button>
+                              <button type="submit" class="custom-note-reply-button text-danger">Delete</button>
                             </form>
                           <?php endif; ?>
                         </span>
                       </div>
-                      <div class="custom-note-entry-body"><?= h($noteIsDeleted && !$customOrdersCanViewNoteAudit ? co_t('This note was deleted.') : (string) ($note['note_body'] ?? '')) ?></div>
+                      <div class="custom-note-entry-body"><?= h($noteIsDeleted && !$customOrdersCanViewNoteAudit ? 'This note was deleted.' : (string) ($note['note_body'] ?? '')) ?></div>
                       <?php if ($noteCanModify): ?>
                         <form method="post" action="scripts/custom_orders/edit_note.php" id="<?= h($editFormId) ?>" class="custom-note-edit-form" data-scroll-target="#custom-order-notes-panel" hidden>
                           <input type="hidden" name="custom_order_id" value="<?= (int) $selectedOrder['id'] ?>">
                           <input type="hidden" name="note_id" value="<?= (int) $noteId ?>">
                           <textarea name="note_body" rows="3" class="form-control form-control-sm" required><?= h((string) ($note['note_body'] ?? '')) ?></textarea>
                           <div class="custom-note-reply-actions">
-                            <button type="button" class="btn btn-outline-secondary btn-sm" data-note-edit-cancel><?= co_e('Cancel') ?></button>
-                            <button type="submit" class="btn btn-outline-warning btn-sm"><?= co_e('Save edit') ?></button>
+                            <button type="button" class="btn btn-outline-secondary btn-sm" data-note-edit-cancel>Cancel</button>
+                            <button type="submit" class="btn btn-outline-warning btn-sm">Save edit</button>
                           </div>
                         </form>
                       <?php endif; ?>
@@ -5913,27 +5918,27 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                               <div class="custom-note-entry-meta">
                                 <span><?= h((string) ($reply['created_at'] ?? '')) ?></span>
                                 <span class="custom-note-entry-actions">
-                                  <?php if (!empty($reply['updated_at'])): ?><span class="custom-note-audit-badge"><?= co_e('Edited') ?></span><?php endif; ?>
-                                  <?php if ($replyIsDeleted): ?><span class="custom-note-audit-badge is-deleted"><?= co_e('Deleted') ?></span><?php endif; ?>
+                                  <?php if (!empty($reply['updated_at'])): ?><span class="custom-note-audit-badge">Edited</span><?php endif; ?>
+                                  <?php if ($replyIsDeleted): ?><span class="custom-note-audit-badge is-deleted">Deleted</span><?php endif; ?>
                                   <?php if ($replyCanModify): ?>
-                                    <button type="button" class="custom-note-reply-button" data-note-edit-toggle data-edit-form="#<?= h($replyEditFormId) ?>"><?= co_e('Edit') ?></button>
-                                    <form method="post" action="scripts/custom_orders/delete_note.php" data-scroll-target="#custom-order-notes-panel" onsubmit="return confirm(<?= h(json_encode(co_t('Delete this reply?'), JSON_UNESCAPED_UNICODE)) ?>);">
+                                    <button type="button" class="custom-note-reply-button" data-note-edit-toggle data-edit-form="#<?= h($replyEditFormId) ?>">Edit</button>
+                                    <form method="post" action="scripts/custom_orders/delete_note.php" data-scroll-target="#custom-order-notes-panel" onsubmit="return confirm('Delete this reply?');">
                                       <input type="hidden" name="custom_order_id" value="<?= (int) $selectedOrder['id'] ?>">
                                       <input type="hidden" name="note_id" value="<?= $replyId ?>">
-                                      <button type="submit" class="custom-note-reply-button text-danger"><?= co_e('Delete') ?></button>
+                                      <button type="submit" class="custom-note-reply-button text-danger">Delete</button>
                                     </form>
                                   <?php endif; ?>
                                 </span>
                               </div>
-                              <div class="custom-note-entry-body"><?= h($replyIsDeleted && !$customOrdersCanViewNoteAudit ? co_t('This reply was deleted.') : (string) ($reply['note_body'] ?? '')) ?></div>
+                              <div class="custom-note-entry-body"><?= h($replyIsDeleted && !$customOrdersCanViewNoteAudit ? 'This reply was deleted.' : (string) ($reply['note_body'] ?? '')) ?></div>
                               <?php if ($replyCanModify): ?>
                                 <form method="post" action="scripts/custom_orders/edit_note.php" id="<?= h($replyEditFormId) ?>" class="custom-note-edit-form" data-scroll-target="#custom-order-notes-panel" hidden>
                                   <input type="hidden" name="custom_order_id" value="<?= (int) $selectedOrder['id'] ?>">
                                   <input type="hidden" name="note_id" value="<?= $replyId ?>">
                                   <textarea name="note_body" rows="3" class="form-control form-control-sm" required><?= h((string) ($reply['note_body'] ?? '')) ?></textarea>
                                   <div class="custom-note-reply-actions">
-                                    <button type="button" class="btn btn-outline-secondary btn-sm" data-note-edit-cancel><?= co_e('Cancel') ?></button>
-                                    <button type="submit" class="btn btn-outline-warning btn-sm"><?= co_e('Save edit') ?></button>
+                                    <button type="button" class="btn btn-outline-secondary btn-sm" data-note-edit-cancel>Cancel</button>
+                                    <button type="submit" class="btn btn-outline-warning btn-sm">Save edit</button>
                                   </div>
                                 </form>
                               <?php endif; ?>
@@ -5949,24 +5954,24 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                   <form method="post" action="scripts/custom_orders/save_note.php" id="<?= h($replyFormId) ?>" class="custom-note-reply-form" data-scroll-target="#custom-order-notes-panel" hidden>
                     <input type="hidden" name="custom_order_id" value="<?= (int) $selectedOrder['id'] ?>">
                     <input type="hidden" name="parent_note_id" value="<?= (int) $noteId ?>">
-                    <label><?= co_e('Reply') ?><?= customOrderHelp('note_body') ?></label>
-                    <textarea name="note_body" rows="2" class="form-control form-control-sm" placeholder="<?= co_e('Write a reply...') ?>" required></textarea>
+                    <label>Reply<?= customOrderHelp('note_body') ?></label>
+                    <textarea name="note_body" rows="2" class="form-control form-control-sm" placeholder="Write a reply..." required></textarea>
                     <div class="custom-note-reply-actions">
-                      <button type="button" class="btn btn-outline-secondary btn-sm" data-note-reply-cancel><?= co_e('Cancel') ?></button>
-                      <button type="submit" class="btn btn-outline-info btn-sm"><?= co_e('Submit') ?></button>
+                      <button type="button" class="btn btn-outline-secondary btn-sm" data-note-reply-cancel>Cancel</button>
+                      <button type="submit" class="btn btn-outline-info btn-sm">Submit</button>
                     </div>
                   </form>
                   <?php endif; ?>
                 </div>
               <?php endforeach; ?>
-              <?php if (!$rootNotes): ?><div class="text-muted"><?= co_e('No notes yet. Start the discussion below.') ?></div><?php endif; ?>
+              <?php if (!$rootNotes): ?><div class="text-muted">No notes yet. Start the discussion below.</div><?php endif; ?>
             </div>
 
             <form method="post" action="scripts/custom_orders/save_note.php" class="custom-note-compose" data-scroll-target="#custom-order-notes-panel">
               <input type="hidden" name="custom_order_id" value="<?= (int) $selectedOrder['id'] ?>">
-              <label><?= co_e('New note') ?><?= customOrderHelp('note_body') ?></label>
-              <textarea name="note_body" rows="3" class="form-control form-control-sm" placeholder="<?= co_e('Write a new message...') ?>" required></textarea>
-              <div class="custom-note-compose-actions"><button type="submit" class="btn btn-outline-light btn-sm"><?= co_e('Submit') ?></button></div>
+              <label>New note<?= customOrderHelp('note_body') ?></label>
+              <textarea name="note_body" rows="3" class="form-control form-control-sm" placeholder="Write a new message..." required></textarea>
+              <div class="custom-note-compose-actions"><button type="submit" class="btn btn-outline-light btn-sm">Submit</button></div>
             </form>
           </div>
         </div>
@@ -5974,56 +5979,56 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
         <?php $followupsDefaultExpanded = !empty($customOrderSectionDefaults['followups']); ?>
         <div id="custom-order-service-panel" data-scroll-block data-custom-collapsible-panel data-section-key="followups" data-order-id="<?= (int) $selectedOrder['id'] ?>" data-default-expanded="<?= $followupsDefaultExpanded ? '1' : '0' ?>" class="custom-orders-panel custom-order-block custom-collapsible-panel<?= $followupsDefaultExpanded ? ' is-expanded' : '' ?>">
           <button type="button" class="custom-collapsible-toggle" data-custom-collapsible-toggle aria-expanded="<?= $followupsDefaultExpanded ? 'true' : 'false' ?>">
-            <span class="custom-collapsible-toggle-title"><i class="fas fa-comments" aria-hidden="true"></i><?= co_e('Contact Attempts And Follow-ups') ?><?= customOrderHelp('followups_block') ?></span>
+            <span class="custom-collapsible-toggle-title"><i class="fas fa-comments" aria-hidden="true"></i>Contact Attempts And Follow-ups<?= customOrderHelp('followups_block') ?></span>
             <span class="custom-collapsible-toggle-meta">
               <span class="badge badge-info"><?= count((array) ($selectedOrder['followups'] ?? [])) ?></span>
-              <span><?= co_e('records') ?></span>
-              <?php if (!empty($selectedOrder['next_followup_at'])): ?><span><?= co_e('Next:') ?> <?= h(date('d.m.Y H:i', strtotime((string) $selectedOrder['next_followup_at']))) ?></span><?php endif; ?>
+              <span>records</span>
+              <?php if (!empty($selectedOrder['next_followup_at'])): ?><span>Next: <?= h(date('d.m.Y H:i', strtotime((string) $selectedOrder['next_followup_at']))) ?></span><?php endif; ?>
               <i class="fas fa-chevron-down custom-collapsible-toggle-chevron" aria-hidden="true"></i>
             </span>
           </button>
           <div class="panel-body custom-collapsible-body" data-custom-collapsible-body <?= $followupsDefaultExpanded ? '' : 'hidden' ?>>
             <fieldset class="custom-field-cluster" id="custom-order-followups-block" data-scroll-block <?= $customExportDisabled ?>>
-              <legend class="custom-field-cluster-title"><?= co_e('Follow-up Details') ?><?= customOrderHelp('followups_block') ?></legend>
+              <legend class="custom-field-cluster-title">Follow-up Details<?= customOrderHelp('followups_block') ?></legend>
               <?php $deadOrderLocked = !empty($selectedOrder['exported_at']) || !empty($selectedOrder['production_order_id']) || (string) ($selectedOrder['status'] ?? '') === 'EXPORTED'; ?>
               <div class="custom-followup-layout">
                 <div class="custom-followup-card">
-                  <div class="custom-followup-card-title"><?= co_e('Follow-up Status') ?></div>
+                  <div class="custom-followup-card-title">Follow-up Status</div>
                   <form method="post" action="scripts/custom_orders/save_order.php" data-scroll-target="#custom-order-followups-block">
                     <input type="hidden" name="custom_order_id" value="<?= (int) $selectedOrder['id'] ?>">
                     <input type="hidden" name="dead_order_flag" value="<?= $deadOrderLocked ? (int) $selectedOrder['dead_order_flag'] : 0 ?>">
                     <div class="custom-followup-status-controls">
-                      <div><label><?= co_e('Next follow-up') ?><?= customOrderHelp('next_followup_at') ?></label><input type="datetime-local" name="next_followup_at" class="form-control form-control-sm" value="<?= h($selectedOrder['next_followup_at'] ? date('Y-m-d\TH:i', strtotime((string) $selectedOrder['next_followup_at'])) : '') ?>"></div>
-                      <div class="form-check mb-2"><input class="form-check-input" type="checkbox" name="dead_order_flag" id="dead_order_flag_followups" value="1" <?= (int) $selectedOrder['dead_order_flag'] === 1 ? 'checked' : '' ?> <?= $deadOrderLocked ? 'disabled' : '' ?>><label class="form-check-label" for="dead_order_flag_followups"><?= co_e('Dead order') ?><?= customOrderHelp('dead_order_flag') ?></label></div>
+                      <div><label>Next follow-up<?= customOrderHelp('next_followup_at') ?></label><input type="datetime-local" name="next_followup_at" class="form-control form-control-sm" value="<?= h($selectedOrder['next_followup_at'] ? date('Y-m-d\TH:i', strtotime((string) $selectedOrder['next_followup_at'])) : '') ?>"></div>
+                      <div class="form-check mb-2"><input class="form-check-input" type="checkbox" name="dead_order_flag" id="dead_order_flag_followups" value="1" <?= (int) $selectedOrder['dead_order_flag'] === 1 ? 'checked' : '' ?> <?= $deadOrderLocked ? 'disabled' : '' ?>><label class="form-check-label" for="dead_order_flag_followups">Dead order<?= customOrderHelp('dead_order_flag') ?></label></div>
                     </div>
-                    <?php if ($deadOrderLocked): ?><div class="text-muted small mt-1"><?= co_e('Locked after export to production.') ?></div><?php endif; ?>
-                    <button type="submit" class="btn btn-outline-light btn-sm mt-2"><?= co_e('Save Status') ?></button>
+                    <?php if ($deadOrderLocked): ?><div class="text-muted small mt-1">Locked after export to production.</div><?php endif; ?>
+                    <button type="submit" class="btn btn-outline-light btn-sm mt-2">Save Status</button>
                   </form>
                 </div>
 
                 <div class="custom-followup-card">
-                  <div class="custom-followup-card-title"><?= co_e('Add Follow-up') ?></div>
+                  <div class="custom-followup-card-title">Add Follow-up</div>
                   <form method="post" action="scripts/custom_orders/save_followup.php" data-scroll-target="#custom-order-followups-block">
                     <input type="hidden" name="custom_order_id" value="<?= (int) $selectedOrder['id'] ?>">
                     <div class="custom-followup-add-grid">
-                      <div><label><?= co_e('Contacted at') ?><?= customOrderHelp('followup_contacted_at') ?></label><input type="datetime-local" name="contacted_at" class="form-control form-control-sm"></div>
-                      <div><label><?= co_e('Channel') ?><?= customOrderHelp('followup_channel') ?></label><input type="text" name="channel" class="form-control form-control-sm" placeholder="IG / WhatsApp / Email"></div>
-                      <div class="custom-followup-add-note"><label><?= co_e('Note') ?><?= customOrderHelp('followup_note') ?></label><input type="text" name="note" class="form-control form-control-sm" placeholder="<?= co_e('Requested address, clarified plastics generation, etc.') ?>"></div>
+                      <div><label>Contacted at<?= customOrderHelp('followup_contacted_at') ?></label><input type="datetime-local" name="contacted_at" class="form-control form-control-sm"></div>
+                      <div><label>Channel<?= customOrderHelp('followup_channel') ?></label><input type="text" name="channel" class="form-control form-control-sm" placeholder="IG / WhatsApp / Email"></div>
+                      <div class="custom-followup-add-note"><label>Note<?= customOrderHelp('followup_note') ?></label><input type="text" name="note" class="form-control form-control-sm" placeholder="Requested address, clarified plastics generation, etc."></div>
                     </div>
-                    <button type="submit" class="btn btn-outline-light btn-sm mt-2"><?= co_e('Add Follow-up') ?></button>
+                    <button type="submit" class="btn btn-outline-light btn-sm mt-2">Add Follow-up</button>
                   </form>
                 </div>
 
                 <div class="custom-followup-card custom-followup-history-card">
-                  <div class="custom-followup-card-title"><?= co_e('History') ?></div>
+                  <div class="custom-followup-card-title">History</div>
                   <div class="custom-followup-history-scroll">
                     <table class="table table-sm table-dark table-striped custom-mini-table custom-followup-history">
-                      <thead><tr><th><?= co_e('When') ?><?= customOrderHelp('followup_contacted_at') ?></th><th><?= co_e('Channel') ?><?= customOrderHelp('followup_channel') ?></th><th><?= co_e('Note') ?><?= customOrderHelp('followup_note') ?></th></tr></thead>
+                      <thead><tr><th>When<?= customOrderHelp('followup_contacted_at') ?></th><th>Channel<?= customOrderHelp('followup_channel') ?></th><th>Note<?= customOrderHelp('followup_note') ?></th></tr></thead>
                       <tbody>
                         <?php foreach ($selectedOrder['followups'] as $followup): ?>
                           <tr><td><?= h($followup['contacted_at']) ?></td><td><?= h($followup['channel']) ?></td><td><?= h($followup['note']) ?></td></tr>
                         <?php endforeach; ?>
-                        <?php if (empty($selectedOrder['followups'])): ?><tr><td colspan="3" class="text-muted"><?= co_e('No follow-ups yet.') ?></td></tr><?php endif; ?>
+                        <?php if (empty($selectedOrder['followups'])): ?><tr><td colspan="3" class="text-muted">No follow-ups yet.</td></tr><?php endif; ?>
                       </tbody>
                     </table>
                   </div>
@@ -6041,36 +6046,36 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
             <div class="modal-content bg-dark text-light">
               <div class="modal-header">
                 <div>
-                  <h5 class="modal-title mb-1"><?= co_e('Recent Activity') ?><?= customOrderHelp('activity_history') ?></h5>
-                  <div class="small text-muted"><?= h($customDisplayNumber) ?> · <?= count($recentActivity) ?> <?= co_e('recorded actions') ?></div>
+                  <h5 class="modal-title mb-1">Recent Activity<?= customOrderHelp('activity_history') ?></h5>
+                  <div class="small text-muted"><?= h($customDisplayNumber) ?> · <?= count($recentActivity) ?> recorded actions</div>
                 </div>
-                <button type="button" class="close text-white custom-activity-modal-close" data-dismiss="modal" aria-label="<?= co_e('Close') ?>"><span aria-hidden="true">&times;</span></button>
+                <button type="button" class="close text-white custom-activity-modal-close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
               </div>
               <div class="modal-body">
                 <div class="table-responsive">
                   <table class="table table-sm table-dark table-striped custom-mini-table mb-0">
                     <thead>
-                      <tr><th><?= co_e('When') ?><?= customOrderHelp('activity_when') ?></th><th><?= co_e('Who') ?><?= customOrderHelp('activity_who') ?></th><th><?= co_e('Action') ?><?= customOrderHelp('activity_action') ?></th><th><?= co_e('Detail') ?><?= customOrderHelp('activity_detail') ?></th></tr>
+                      <tr><th>When<?= customOrderHelp('activity_when') ?></th><th>Who<?= customOrderHelp('activity_who') ?></th><th>Action<?= customOrderHelp('activity_action') ?></th><th>Detail<?= customOrderHelp('activity_detail') ?></th></tr>
                     </thead>
                     <tbody>
                       <?php foreach ($recentActivity as $activityIndex => $activity): ?>
                         <tr<?= $activityIndex >= $recentActivityVisibleLimit ? ' class="custom-activity-extra-row" hidden' : '' ?>>
                           <td style="white-space:nowrap;"><?= h($activity['created_at']) ?></td>
-                          <td style="white-space:nowrap;"><?= h(trim((string) ($activity['actor_name'] ?? '')) !== '' ? (string) $activity['actor_name'] : ((int) ($activity['actor_employee_id'] ?? 0) > 0 ? co_t('Employee #{id}', ['id' => (int) $activity['actor_employee_id']]) : co_t('System'))) ?></td>
-                          <td style="white-space:nowrap;"><?= co_e(customOrdersActivityActionLabel((string) ($activity['action'] ?? ''))) ?></td>
-                          <td><?= h(customOrdersActivityDetail($activity, 'co_t')) ?></td>
+                          <td style="white-space:nowrap;"><?= h(trim((string) ($activity['actor_name'] ?? '')) !== '' ? (string) $activity['actor_name'] : ((int) ($activity['actor_employee_id'] ?? 0) > 0 ? ('Employee #' . (int) $activity['actor_employee_id']) : 'System')) ?></td>
+                          <td style="white-space:nowrap;"><?= h(customOrdersActivityActionLabel((string) ($activity['action'] ?? ''))) ?></td>
+                          <td><?= h(customOrdersActivityDetail($activity)) ?></td>
                         </tr>
                       <?php endforeach; ?>
-                      <?php if (!$recentActivity): ?><tr><td colspan="4" class="text-muted"><?= co_e('No activity recorded yet.') ?></td></tr><?php endif; ?>
+                      <?php if (!$recentActivity): ?><tr><td colspan="4" class="text-muted">No activity recorded yet.</td></tr><?php endif; ?>
                     </tbody>
                   </table>
                 </div>
               </div>
               <div class="modal-footer">
                 <?php if (count($recentActivity) > $recentActivityVisibleLimit): ?>
-                  <button type="button" class="btn btn-outline-light btn-sm mr-auto custom-order-activity-toggle" aria-expanded="false"><?= co_e('Show more') ?></button>
+                  <button type="button" class="btn btn-outline-light btn-sm mr-auto custom-order-activity-toggle" aria-expanded="false">Show more</button>
                 <?php endif; ?>
-                <button type="button" class="btn btn-secondary btn-sm custom-activity-modal-close" data-dismiss="modal"><?= co_e('Close') ?></button>
+                <button type="button" class="btn btn-secondary btn-sm custom-activity-modal-close" data-dismiss="modal">Close</button>
               </div>
             </div>
           </div>
@@ -6091,80 +6096,8 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
     var customOrderDescriptionSubcategories = <?= json_encode(array_keys(GRAPHICS_DESCRIPTION_SUBCATEGORIES)) ?>;
     var customOrdersCanDeleteItems = <?= $customOrdersCanDeleteItems ? 'true' : 'false' ?>;
     var customItemWorkflowStatusEnabled = false;
-    var customOrdersLocale = <?= json_encode($customOrdersLocale) ?>;
+    var customOrdersHelpLang = <?= json_encode($customOrderHelpLang === 'en' ? 'en' : 'sk', JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
     var customOrderHelpOverride = <?= json_encode($customOrderHelpOverride) ?>;
-    var translations = <?= json_encode($customOrdersLocale === 'sk' ? co_dictionary() : new stdClass(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
-    var messageTemplates = <?= json_encode(co_message_templates(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
-
-    function t(text, values) {
-      var translated = Object.prototype.hasOwnProperty.call(translations, text) ? translations[text] : text;
-      return values ? translated.replace(/\{(\w+)\}/g, function (match, key) {
-        return Object.prototype.hasOwnProperty.call(values, key) ? String(values[key]) : match;
-      }) : translated;
-    }
-
-    function translateMessage(text) {
-      if (customOrdersLocale !== 'sk') return text;
-      var translated = t(text);
-      if (translated !== text) return translated;
-      for (var template of messageTemplates) {
-        var names = [];
-        var pattern = template.split(/(\{\w+\})/).map(function (part) {
-          var placeholder = /^\{(\w+)\}$/.exec(part);
-          if (!placeholder) return part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-          names.push(placeholder[1]);
-          return '(.+?)';
-        }).join('');
-        var match = new RegExp('^' + pattern + '$', 's').exec(text);
-        if (match) {
-          var values = {};
-          names.forEach(function (name, index) {
-            values[name] = name === 'reason' ? translateMessage(match[index + 1]) : match[index + 1];
-          });
-          return t(template, values);
-        }
-      }
-      return text;
-    }
-
-    function escapeUi(text) {
-      return String(text).replace(/[&<>"']/g, function (char) {
-        return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' })[char];
-      });
-    }
-
-    function customOrderRequestUrl(url) {
-      if (!customOrderHelpOverride) return url;
-      var localized = new URL(url, document.baseURI);
-      localized.searchParams.set('help_lang', customOrderHelpOverride);
-      return localized;
-    }
-
-    function customOrderFetch(url, options) {
-      return fetch(customOrderRequestUrl(url), options);
-    }
-
-    document.addEventListener('invalid', function (event) {
-      var field = event.target;
-      if (!field.closest('[data-custom-orders-app]') || !field.setCustomValidity || field.validity.customError) return;
-      var message = field.validity.valueMissing
-        ? (field.tagName === 'SELECT' ? 'Please select an option.' : 'Please fill out this field.')
-        : 'Please enter a valid value.';
-      field.setCustomValidity(t(message));
-      field.dataset.customLocalizedValidity = '1';
-    }, true);
-
-    ['input', 'change', 'reset'].forEach(function (name) {
-      document.addEventListener(name, function (event) {
-        var target = event.target;
-        var fields = name === 'reset' ? target.querySelectorAll('[data-custom-localized-validity]') : [target];
-        fields.forEach(function (field) {
-          if (!field.dataset.customLocalizedValidity) return;
-          field.setCustomValidity('');
-          delete field.dataset.customLocalizedValidity;
-        });
-      });
-    });
 
     function initializeNewCustomLeadGuard(root) {
       (root || document).querySelectorAll('form[data-new-custom-lead-form]').forEach(function (form) {
@@ -6182,7 +6115,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
             button.disabled = true;
             button.classList.remove('btn-success');
             button.classList.add('btn-warning');
-            button.innerHTML = '<span class="spinner-border spinner-border-sm mr-1" role="status" aria-hidden="true"></span>' + escapeUi(t('Opening new lead...'));
+            button.innerHTML = '<span class="spinner-border spinner-border-sm mr-1" role="status" aria-hidden="true"></span>Opening new lead...';
           }
           return true;
         });
@@ -6204,29 +6137,39 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
       var orderIdInput = form.querySelector('input[name="custom_order_id"]');
       var headerForm = orderIdInput ? document.getElementById('custom-twin-header-form-' + orderIdInput.value) : null;
       if (headerForm && headerForm.dataset.exportSavedSnapshot !== customOrderHeaderSnapshot(headerForm)) {
-        window.alert(t('The order has unsaved changes. Click Save changes before exporting to Production.'));
+        window.alert(customOrdersHelpLang === 'en'
+          ? 'The order has unsaved changes. Click Save changes before exporting to Production.'
+          : 'Objednávka má neuložené zmeny. Pred exportom do Production kliknite na Save changes.');
         return false;
       }
-      var orderNumber = String(form.getAttribute('data-export-order-number') || t('this custom order')).trim();
+      var orderNumber = String(form.getAttribute('data-export-order-number') || 'this custom order').trim();
       var currency = String(form.getAttribute('data-export-currency') || '').trim();
       var total = parseFloat(String(form.getAttribute('data-export-total') || '0').replace(',', '.'));
       if (!Number.isFinite(total)) total = 0;
       var formattedTotal = total.toFixed(2) + (currency ? ' ' + currency : '');
       var missingFields = JSON.parse(form.getAttribute('data-export-missing-fields') || '[]');
+      var isEnglish = customOrdersHelpLang === 'en';
       var warnings = [];
 
       if (missingFields.length > 0) {
-        warnings.push(t('The saved order is missing:') + '\n- ' + missingFields.join('\n- '));
+        warnings.push((isEnglish ? 'The saved order is missing:' : 'V uloženej objednávke chýba:') + '\n- ' + missingFields.join('\n- '));
       }
       if (Math.abs(total) < 0.005) {
-        warnings.push(t('The order has zero total value ({total}).', { total: formattedTotal }));
+        warnings.push(isEnglish
+          ? 'The order has zero total value (' + formattedTotal + ').'
+          : 'Objednávka má nulovú celkovú hodnotu (' + formattedTotal + ').');
       }
       if (warnings.length > 0) {
-        return window.confirm(t('Warning before exporting {order} to Production!', { order: orderNumber }) + '\n\n' + warnings.join('\n\n') + '\n\n' +
-          t('By clicking OK, I acknowledge these warnings and accept responsibility for continuing.\nCancel = go back, fill in and save the missing details.'));
+        return window.confirm((isEnglish
+          ? 'Warning before exporting ' + orderNumber + ' to Production!'
+          : 'Upozornenie pred exportom ' + orderNumber + ' do Production!') + '\n\n' + warnings.join('\n\n') + '\n\n' + (isEnglish
+          ? 'By clicking OK, I acknowledge these warnings and accept responsibility for continuing.\nCancel = go back, fill in and save the missing details.'
+          : 'Kliknutím na OK potvrdzujem, že som si prečítal upozornenia a preberám zodpovednosť za pokračovanie.\nZrušiť = vrátim sa, doplním a uložím chýbajúce údaje.'));
       }
 
-      return window.confirm(t('Export {order} to Production Orders? After export it will enter the standard production workflow.', { order: orderNumber }));
+      return window.confirm(customOrdersHelpLang === 'en'
+        ? 'Export ' + orderNumber + ' to Production Orders? After export it will enter the standard production workflow.'
+        : 'Exportovať ' + orderNumber + ' do Production Orders? Po exporte pôjde do štandardného production workflow.');
     }
 
     function initializeCustomOfficialNumberModal() {
@@ -6248,7 +6191,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
       var selectedInHeader = '';
 
       function setWarning(message) {
-        warning.textContent = translateMessage(message || '');
+        warning.textContent = message || '';
         warning.hidden = !message;
       }
 
@@ -6263,7 +6206,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
       function setChecking() {
         form.dataset.numberAvailable = '0';
         confirmButton.disabled = true;
-        preview.textContent = t('Checking number…');
+        preview.textContent = 'Checking number…';
         setWarning('');
       }
 
@@ -6275,7 +6218,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
         body.set('official_prefix', prefixSelect.value || 'SO');
         if (!useSuggestion) body.set('official_sequence_value', numberInput.value || '');
 
-        customOrderFetch('scripts/custom_orders/check_official_number.php', {
+        fetch('scripts/custom_orders/check_official_number.php', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
@@ -6284,19 +6227,19 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
           body: body.toString()
         })
           .then(function (response) {
-            return response.json().catch(function () { throw new Error(t('Invalid server response.')); }).then(function (payload) {
-              if (!response.ok || !payload.ok) throw new Error(payload.message || t('Number could not be checked.'));
+            return response.json().catch(function () { throw new Error('Invalid server response.'); }).then(function (payload) {
+              if (!response.ok || !payload.ok) throw new Error(payload.message || 'Number could not be checked.');
               return payload;
             });
           })
           .then(function (payload) {
             if (version !== requestVersion) return;
             if (useSuggestion) numberInput.value = String(payload.suggested_value || '');
-            preview.textContent = payload.official_number ? t('Official number: {number}', { number: payload.official_number }) : '';
+            preview.textContent = payload.official_number ? ('Official number: ' + payload.official_number) : '';
             if (!payload.valid || payload.exists) {
               form.dataset.numberAvailable = '0';
               confirmButton.disabled = true;
-              setWarning(payload.message || t('This number cannot be used.'));
+              setWarning(payload.message || 'This number cannot be used.');
               return;
             }
             form.dataset.numberAvailable = '1';
@@ -6522,7 +6465,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
         if (existing) existing.remove();
         var feedback = document.createElement('span');
         feedback.className = 'custom-copy-feedback';
-        feedback.textContent = t('Copied');
+        feedback.textContent = 'Copied';
         btn.insertAdjacentElement('afterend', feedback);
         window.setTimeout(function () { if (feedback.parentNode) feedback.remove(); }, 1100);
       }
@@ -6621,7 +6564,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
             submitButton.disabled = true;
             submitButton.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
           }
-          customOrderFetch(form.action, {
+          fetch(form.action, {
             method: 'POST',
             headers: { 'X-Requested-With': 'XMLHttpRequest' },
             body: new FormData(form)
@@ -6632,9 +6575,9 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                 try {
                   payload = JSON.parse(rawBody);
                 } catch (parseError) {
-                  throw new Error(String(rawBody || t('Invalid server response')).trim().substring(0, 400));
+                  throw new Error(String(rawBody || 'Invalid server response').trim().substring(0, 400));
                 }
-                if (!response.ok || !payload.ok) throw new Error(payload.message || t('Payment could not be saved.'));
+                if (!response.ok || !payload.ok) throw new Error(payload.message || 'Payment could not be saved.');
                 return payload;
               });
             })
@@ -6646,7 +6589,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                 submitButton.disabled = false;
                 submitButton.innerHTML = originalText;
               }
-              alert(translateMessage(error && error.message ? error.message : String(error)));
+              alert(error && error.message ? error.message : String(error));
             });
           });
       });
@@ -6692,7 +6635,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
           formData.append('status', nextStatus);
           if (numberComplexity) formData.append('number_complexity_level', numberComplexity);
 
-          customOrderFetch('scripts/custom_orders/update_status.php', {
+          fetch('scripts/custom_orders/update_status.php', {
             method: 'POST',
             headers: { 'X-Requested-With': 'XMLHttpRequest' },
             body: formData
@@ -6703,17 +6646,17 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                 try {
                   payload = JSON.parse(rawBody || '{}');
                 } catch (parseError) {
-                  throw new Error(String(rawBody || t('Invalid server response')).trim().substring(0, 400));
+                  throw new Error(String(rawBody || 'Invalid server response').trim().substring(0, 400));
                 }
                 if (!response.ok || !payload.ok) {
-                  throw new Error(payload.message || t('Status could not be saved.'));
+                  throw new Error(payload.message || 'Status could not be saved.');
                 }
                 return payload;
               });
             })
             .then(function (payload) {
               var savedStatus = String(payload.status || nextStatus);
-              var savedLabel = t(String(payload.label || ''));
+              var savedLabel = String(payload.label || '');
               if (savedLabel === '') {
                 var selectedOption = select.options[select.selectedIndex];
                 savedLabel = selectedOption ? selectedOption.textContent : savedStatus;
@@ -6762,9 +6705,9 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
               if (cell) {
                 cell.classList.remove('is-saving');
                 cell.classList.add('is-error');
-                cell.title = translateMessage(error && error.message ? error.message : String(error));
+                cell.title = error && error.message ? error.message : String(error);
               }
-              alert(translateMessage(error && error.message ? error.message : String(error)));
+              alert(error && error.message ? error.message : String(error));
             })
             .finally(function () {
               select.disabled = false;
@@ -6780,7 +6723,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
         select.innerHTML = '';
         var option = document.createElement('option');
         option.value = '';
-        option.textContent = t('Disabled in Custom Orders');
+        option.textContent = 'Disabled in Custom Orders';
         option.setAttribute('data-color', '#6c757d');
         option.selected = true;
         select.appendChild(option);
@@ -7080,7 +7023,9 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
       var modelCode = modelCodeInput ? String(modelCodeInput.value || '').trim() : '';
       if ((categoryInfo !== '' && modelCode !== '') || !customOrderItemTypeNeedsCategoryWarning(form)) return true;
 
-      var message = t('Category Info or model code is missing. Most custom products need it for compatibility.\n\nOK = save without Category Info\nCancel = go back and fill it in');
+      var message = customOrdersHelpLang === 'en'
+        ? 'Brother, Category Info / model code is empty for this item. Most custom products need it for compatibility.\n\nOK = save without Category Info\nCancel = go back and fill it in'
+        : 'Brácho, pri tejto položke nie je vyplnený Category Info / model kód. Pri väčšine custom produktov ho potrebujeme kvôli kompatibilite.\n\nOK = uložiť bez Category Info\nZrušiť = vrátim sa a doplním ho';
 
       if (window.confirm(message)) return true;
 
@@ -7176,16 +7121,16 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
       var url = 'scripts/custom_orders/category_info_options.php?level=' + encodeURIComponent(level);
       if (brand) url += '&brand=' + encodeURIComponent(brand);
       if (model) url += '&model=' + encodeURIComponent(model);
-      return customOrderFetch(url, { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+      return fetch(url, { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
         .then(function (response) {
           return response.text().then(function (rawBody) {
             var payload;
             try {
               payload = JSON.parse(rawBody);
             } catch (parseError) {
-              throw new Error(String(rawBody || t('Invalid server response')).trim().substring(0, 300));
+              throw new Error(String(rawBody || 'Invalid server response').trim().substring(0, 300));
             }
-            if (!response.ok || !payload.ok) throw new Error(payload.error || t('Category options could not be loaded.'));
+            if (!response.ok || !payload.ok) throw new Error(payload.error || 'Category options could not be loaded.');
             return payload.values || [];
           });
         });
@@ -7212,7 +7157,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
       }
 
       function showError(error) {
-        errorBox.textContent = translateMessage(error && error.message ? error.message : String(error));
+        errorBox.textContent = error && error.message ? error.message : String(error);
         errorBox.hidden = false;
       }
 
@@ -7224,7 +7169,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
       function updatePreview() {
         var values = [brandSelect.value, modelSelect.value, yearSelect.value, selectedModelCode()];
         var complete = values.every(function (value) { return value !== ''; });
-        preview.textContent = complete ? values.join(' | ') : t('Select Brand, Model and Year range to load Model Code.');
+        preview.textContent = complete ? values.join(' | ') : 'Select Brand, Model and Year range to load Model Code.';
         applyButton.disabled = !complete;
       }
 
@@ -7274,9 +7219,9 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
         applyButton.disabled = true;
         var state = selectedState(form);
         var serial = ++requestSerial;
-        setWaiting(brandSelect, t('Loading brands...'));
-        setWaiting(modelSelect, t('Select brand first'));
-        setWaiting(yearSelect, t('Select model first'));
+        setWaiting(brandSelect, 'Loading brands...');
+        setWaiting(modelSelect, 'Select brand first');
+        setWaiting(yearSelect, 'Select model first');
         updatePreview();
 
         if (window.jQuery && window.jQuery.fn && window.jQuery.fn.modal) {
@@ -7285,23 +7230,23 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
 
         customCategoryPickerLoad('brands').then(function (brands) {
           if (serial !== requestSerial) return;
-          var hasBrand = customCategoryPickerSetOptions(brandSelect, brands, t('Select brand...'), state.brand);
+          var hasBrand = customCategoryPickerSetOptions(brandSelect, brands, 'Select brand...', state.brand);
           if (!hasBrand) {
             updatePreview();
             return;
           }
-          setWaiting(modelSelect, t('Loading models...'));
+          setWaiting(modelSelect, 'Loading models...');
           return customCategoryPickerLoad('models', state.brand).then(function (models) {
             if (serial !== requestSerial) return;
-            var hasModel = customCategoryPickerSetOptions(modelSelect, models, t('Select model...'), state.model);
+            var hasModel = customCategoryPickerSetOptions(modelSelect, models, 'Select model...', state.model);
             if (!hasModel) {
               updatePreview();
               return;
             }
-            setWaiting(yearSelect, t('Loading year ranges...'));
+            setWaiting(yearSelect, 'Loading year ranges...');
             return customCategoryPickerLoad('years', state.brand, state.model).then(function (years) {
               if (serial !== requestSerial) return;
-              customCategoryPickerSetOptions(yearSelect, years, t('Select year range...'), state.year, state.modelcode);
+              customCategoryPickerSetOptions(yearSelect, years, 'Select year range...', state.year, state.modelcode);
               updatePreview();
             });
           });
@@ -7325,13 +7270,13 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
       brandSelect.addEventListener('change', function () {
         clearError();
         var serial = ++requestSerial;
-        setWaiting(modelSelect, brandSelect.value ? t('Loading models...') : t('Select brand first'));
-        setWaiting(yearSelect, t('Select model first'));
+        setWaiting(modelSelect, brandSelect.value ? 'Loading models...' : 'Select brand first');
+        setWaiting(yearSelect, 'Select model first');
         updatePreview();
         if (!brandSelect.value) return;
         customCategoryPickerLoad('models', brandSelect.value).then(function (models) {
           if (serial !== requestSerial) return;
-          customCategoryPickerSetOptions(modelSelect, models, t('Select model...'), '');
+          customCategoryPickerSetOptions(modelSelect, models, 'Select model...', '');
           updatePreview();
         }).catch(showError);
       });
@@ -7339,12 +7284,12 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
       modelSelect.addEventListener('change', function () {
         clearError();
         var serial = ++requestSerial;
-        setWaiting(yearSelect, modelSelect.value ? t('Loading year ranges...') : t('Select model first'));
+        setWaiting(yearSelect, modelSelect.value ? 'Loading year ranges...' : 'Select model first');
         updatePreview();
         if (!brandSelect.value || !modelSelect.value) return;
         customCategoryPickerLoad('years', brandSelect.value, modelSelect.value).then(function (years) {
           if (serial !== requestSerial) return;
-          customCategoryPickerSetOptions(yearSelect, years, t('Select year range...'), '');
+          customCategoryPickerSetOptions(yearSelect, years, 'Select year range...', '');
           updatePreview();
         }).catch(showError);
       });
@@ -7384,7 +7329,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
         if (trigger) {
           trigger.classList.add('is-empty');
           var textNode = trigger.querySelector('.custom-category-info-text');
-          if (textNode) textNode.textContent = t('Select Brand / Model / Year / Model Code');
+          if (textNode) textNode.textContent = 'Select Brand / Model / Year / Model Code';
         }
         hideModal();
       });
@@ -7396,7 +7341,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
         if (existing) return existing;
         var lightbox = document.createElement('div');
         lightbox.className = 'custom-order-photo-lightbox';
-      lightbox.innerHTML = '<button type="button" class="btn btn-sm btn-light custom-order-photo-lightbox-close" aria-label="' + escapeUi(t('Close')) + '">&times;</button><img src="" alt="' + escapeUi(t('Order photo')) + '">';
+        lightbox.innerHTML = '<button type="button" class="btn btn-sm btn-light custom-order-photo-lightbox-close">&times;</button><img src="" alt="Order photo">';
         function closeLightbox() {
           lightbox.classList.remove('is-open');
           lightbox.querySelector('img').removeAttribute('src');
@@ -7446,7 +7391,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
           if (progressBar) progressBar.style.width = '0%';
 
           var xhr = new XMLHttpRequest();
-          xhr.open('POST', customOrderRequestUrl('scripts/custom_orders/upload_photos.php'), true);
+          xhr.open('POST', 'scripts/custom_orders/upload_photos.php', true);
           xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
           xhr.upload.addEventListener('progress', function (event) {
             if (progressBar && event.lengthComputable) {
@@ -7458,17 +7403,17 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
             try {
               payload = JSON.parse(xhr.responseText || '{}');
             } catch (error) {
-              payload = { ok: false, error: (xhr.responseText || t('Invalid server response')).substring(0, 400) };
+              payload = { ok: false, error: (xhr.responseText || 'Invalid server response').substring(0, 400) };
             }
             if (xhr.status < 200 || xhr.status >= 300 || !payload.ok) {
-              alert(translateMessage(payload.error || t('Photo upload failed.')));
+              alert(payload.error || 'Photo upload failed.');
               if (progress) progress.style.display = 'none';
               return;
             }
             reloadPhotoDetail(card);
           });
           xhr.addEventListener('error', function () {
-            alert(t('Photo upload failed.'));
+            alert('Photo upload failed.');
             if (progress) progress.style.display = 'none';
           });
           xhr.send(formData);
@@ -7504,16 +7449,16 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
             var lightbox = ensureLightbox();
             var image = lightbox.querySelector('img');
             image.src = thumb.getAttribute('data-full-src') || thumb.src;
-            image.alt = thumb.alt || t('Order photo');
+            image.alt = thumb.alt || 'Order photo';
             lightbox.classList.add('is-open');
           });
         });
 
         card.querySelectorAll('.custom-order-photo-delete').forEach(function (button) {
           button.addEventListener('click', function () {
-            if (!confirm(t('Delete this photo from the custom order?'))) return;
+            if (!confirm('Delete this photo from the custom order?')) return;
             var body = 'custom_order_id=' + encodeURIComponent(orderId) + '&photo_id=' + encodeURIComponent(button.getAttribute('data-photo-id') || '0');
-            customOrderFetch('scripts/custom_orders/delete_photo.php', {
+            fetch('scripts/custom_orders/delete_photo.php', {
               method: 'POST',
               headers: {
                 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
@@ -7524,8 +7469,8 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
               return response.text().then(function (rawBody) {
                 var payload;
                 try { payload = JSON.parse(rawBody); }
-                catch (error) { throw new Error(rawBody || t('Invalid server response.')); }
-                if (!response.ok || !payload.ok) throw new Error(payload.error || t('Photo could not be deleted.'));
+                catch (error) { throw new Error(rawBody || 'Invalid server response.'); }
+                if (!response.ok || !payload.ok) throw new Error(payload.error || 'Photo could not be deleted.');
                 return payload;
               });
             }).then(function () {
@@ -7533,10 +7478,10 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
               if (wrap) wrap.remove();
               var grid = card.querySelector('[data-custom-order-photo-grid]');
               if (grid && !grid.querySelector('.custom-order-photo-wrap')) {
-                grid.innerHTML = '<div class="text-muted small custom-order-photo-empty">' + escapeUi(t('No photos yet.')) + '</div>';
+                grid.innerHTML = '<div class="text-muted small custom-order-photo-empty">No photos yet.</div>';
               }
             }).catch(function (error) {
-              alert(translateMessage(error && error.message ? error.message : String(error)));
+              alert(error && error.message ? error.message : String(error));
             });
           });
         });
@@ -7570,12 +7515,12 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
       flag.title = countryCode || '';
     }
 
-    function customOrderCountryName(code, locale) {
+    function customOrderCountryName(code) {
       code = String(code || '').toUpperCase();
       if (code === 'XK') return 'Kosovo';
       if (typeof Intl !== 'undefined' && Intl.DisplayNames) {
         try {
-          return new Intl.DisplayNames([locale || customOrdersLocale], { type: 'region' }).of(code) || code;
+          return new Intl.DisplayNames(['en'], { type: 'region' }).of(code) || code;
         } catch (error) {}
       }
       return code;
@@ -7598,7 +7543,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
       if (/^[A-Z]{2}$/.test(upper)) return upper;
       for (var i = 0; i < CUSTOM_ORDER_COUNTRY_CODES.length; i++) {
         var code = CUSTOM_ORDER_COUNTRY_CODES[i];
-        if (customOrderCountryName(code).toUpperCase() === upper || customOrderCountryName(code, 'en').toUpperCase() === upper) return code;
+        if (customOrderCountryName(code).toUpperCase() === upper) return code;
       }
       return upper;
     }
@@ -7614,12 +7559,12 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
       var countries = CUSTOM_ORDER_COUNTRY_CODES.map(function (code) {
         return { code: code, name: customOrderCountryName(code) };
       }).sort(function (a, b) {
-        return a.name.localeCompare(b.name, customOrdersLocale);
+        return a.name.localeCompare(b.name, 'en');
       });
       select.innerHTML = '';
       var emptyOption = document.createElement('option');
       emptyOption.value = '';
-      emptyOption.textContent = select.getAttribute('data-country-placeholder') || t('Country');
+      emptyOption.textContent = select.getAttribute('data-country-placeholder') || 'Country';
       select.appendChild(emptyOption);
       countries.forEach(function (country) {
         var option = document.createElement('option');
@@ -7654,7 +7599,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
       if (!states.length) {
           var emptyStateOption = document.createElement('option');
           emptyStateOption.value = '';
-          emptyStateOption.textContent = t('State');
+          emptyStateOption.textContent = 'State';
           stateSelect.appendChild(emptyStateOption);
         stateWrap.hidden = true;
         stateSelect.value = '';
@@ -7665,7 +7610,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
       stateWrap.hidden = false;
       var placeholder = document.createElement('option');
       placeholder.value = '';
-      placeholder.textContent = t('State / Province');
+      placeholder.textContent = 'State / Province';
       stateSelect.appendChild(placeholder);
       var hasCurrent = false;
       states.forEach(function (state) {
@@ -7813,7 +7758,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
             button.setAttribute('role', 'option');
             var label = document.createElement('span');
             label.className = 'custom-contact-suggestion-label';
-            label.textContent = result.label || t('Saved contact');
+            label.textContent = result.label || 'Saved contact';
             button.appendChild(label);
             if (result.detail) {
               var detail = document.createElement('span');
@@ -7847,15 +7792,15 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
             debounceTimer = window.setTimeout(function () {
               if (requestController) requestController.abort();
               requestController = typeof AbortController !== 'undefined' ? new AbortController() : null;
-              customOrderFetch('scripts/custom_orders/contact_suggestions.php?q=' + encodeURIComponent(query) + '&exclude_id=' + encodeURIComponent(currentOrderId), {
+              fetch('scripts/custom_orders/contact_suggestions.php?q=' + encodeURIComponent(query) + '&exclude_id=' + encodeURIComponent(currentOrderId), {
                 headers: { 'X-Requested-With': 'XMLHttpRequest' },
                 signal: requestController ? requestController.signal : undefined
               }).then(function (response) {
                 return response.text().then(function (rawBody) {
                   var payload;
                   try { payload = JSON.parse(rawBody); }
-                  catch (error) { throw new Error(rawBody || t('Invalid suggestion response.')); }
-                  if (!response.ok || !payload.ok) throw new Error(payload.error || t('Suggestions could not be loaded.'));
+                  catch (error) { throw new Error(rawBody || 'Invalid suggestion response.'); }
+                  if (!response.ok || !payload.ok) throw new Error(payload.error || 'Suggestions could not be loaded.');
                   return payload.results || [];
                 });
               }).then(function (results) {
@@ -8078,13 +8023,13 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
           event.preventDefault();
           if (!confirmCustomOrderMissingCategoryInfo(form)) return;
           var saveButton = form.querySelector('button[type="submit"]');
-          var originalText = saveButton ? saveButton.textContent : t('Save');
+          var originalText = saveButton ? saveButton.textContent : 'Save';
           if (saveButton) {
             saveButton.disabled = true;
-            saveButton.textContent = t('Saving…');
+            saveButton.textContent = 'Saving…';
           }
 
-          customOrderFetch(form.action, {
+          fetch(form.action, {
             method: 'POST',
             headers: { 'X-Requested-With': 'XMLHttpRequest' },
             body: new FormData(form)
@@ -8095,9 +8040,9 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
                 try {
                   payload = JSON.parse(rawBody);
                 } catch (parseError) {
-                  throw new Error(String(rawBody || t('Invalid server response')).trim().substring(0, 400));
+                  throw new Error(String(rawBody || 'Invalid server response').trim().substring(0, 400));
                 }
-                if (!response.ok || !payload.ok) throw new Error(payload.message || t('Item could not be saved.'));
+                if (!response.ok || !payload.ok) throw new Error(payload.message || 'Item could not be saved.');
                 return payload;
               });
             })
@@ -8119,7 +8064,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
               if (!saveButton) return;
               saveButton.classList.remove('btn-outline-success', 'btn-outline-danger');
               saveButton.classList.add('btn-success');
-              saveButton.textContent = t('Saved');
+              saveButton.textContent = 'Saved';
               window.setTimeout(function () {
                 saveButton.classList.remove('btn-success');
                 saveButton.classList.add('btn-outline-success');
@@ -8131,7 +8076,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
               if (!saveButton) return;
               saveButton.classList.remove('btn-outline-success', 'btn-success');
               saveButton.classList.add('btn-outline-danger');
-              saveButton.textContent = t('Error');
+              saveButton.textContent = 'Error';
               saveButton.title = error && error.message ? error.message : String(error);
               saveButton.disabled = false;
             });
@@ -8227,7 +8172,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
             activityRow.hidden = expanded;
           });
           activityToggle.setAttribute('aria-expanded', expanded ? 'false' : 'true');
-          activityToggle.textContent = expanded ? t('Show more') : t('Show less');
+          activityToggle.textContent = expanded ? 'Show more' : 'Show less';
         });
       });
 
@@ -8273,9 +8218,9 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
       var table = row.closest('table');
       if (table) table.classList.add('table-has-open');
       wrap.style.display = 'block';
-      wrap.innerHTML = '<div class="p-3 text-muted"><span class="spinner-border spinner-border-sm mr-2"></span>' + escapeUi(t('Loading custom order detail…')) + '</div>';
+      wrap.innerHTML = '<div class="p-3 text-muted"><span class="spinner-border spinner-border-sm mr-2"></span>Loading custom order detail…</div>';
 
-      customOrderFetch('scripts/custom_orders/get_order_detail.php', {
+      fetch('scripts/custom_orders/get_order_detail.php', {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
         body: 'custom_order_id=' + encodeURIComponent(orderId) +
@@ -8291,12 +8236,12 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
             } catch (parseError) {
               var serverMessage = String(rawBody || '').trim().substring(0, 500);
               throw new Error(
-                t('The custom order detail endpoint returned HTTP {status} instead of JSON', { status: response.status }) +
-                (serverMessage ? ': ' + serverMessage : '.')
+                'Endpoint scripts/custom_orders/get_order_detail.php returned HTTP ' + response.status +
+                ' instead of JSON' + (serverMessage ? ': ' + serverMessage : '.')
               );
             }
             if (!response.ok || !payload || !payload.ok) {
-              throw new Error(payload && payload.error ? payload.error : t('Detail request failed (HTTP {status}).', { status: response.status }));
+              throw new Error(payload && payload.error ? payload.error : 'Detail request failed (HTTP ' + response.status + ').');
             }
             return payload;
           });
@@ -8310,8 +8255,10 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
         })
         .catch(function (error) {
           wrap.style.minHeight = '';
-          wrap.innerHTML = '<div class="alert alert-danger mb-0">' + escapeUi(t('Custom order detail could not be loaded:')) + ' ' +
-            escapeUi(translateMessage(error && error.message ? error.message : String(error))) + '</div>';
+          wrap.innerHTML = '<div class="alert alert-danger mb-0">Custom order detail could not be loaded: ' +
+            String(error && error.message ? error.message : error).replace(/[&<>"']/g, function (char) {
+              return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' })[char];
+            }) + '</div>';
         });
     }
 
@@ -8335,14 +8282,14 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
       var orderId = parseInt(button.getAttribute('data-custom-order-id') || '0', 10);
       if (!orderId) return;
 
-      var originalText = button.textContent || t('Take');
+      var originalText = button.textContent || 'Take';
       button.dataset.takeOrderBusy = '1';
       button.disabled = true;
-      button.textContent = t('Taking...');
+      button.textContent = 'Taking...';
 
       var formData = new FormData();
       formData.append('custom_order_id', String(orderId));
-      customOrderFetch(button.getAttribute('data-action') || 'scripts/custom_orders/take_order.php', {
+      fetch(button.getAttribute('data-action') || 'scripts/custom_orders/take_order.php', {
         method: 'POST',
         headers: { 'X-Requested-With': 'XMLHttpRequest' },
         body: formData
@@ -8353,9 +8300,9 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
             try {
               payload = JSON.parse(rawBody);
             } catch (parseError) {
-              throw new Error(String(rawBody || t('Invalid server response')).trim().substring(0, 400));
+              throw new Error(String(rawBody || 'Invalid server response').trim().substring(0, 400));
             }
-            if (!response.ok || !payload.ok) throw new Error(payload.message || t('Custom order could not be taken.'));
+            if (!response.ok || !payload.ok) throw new Error(payload.message || 'Custom order could not be taken.');
             return payload;
           });
         })
@@ -8369,7 +8316,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
           button.dataset.takeOrderBusy = '0';
           button.disabled = false;
           button.textContent = originalText;
-          alert(translateMessage(error && error.message ? error.message : String(error)));
+          alert(error && error.message ? error.message : String(error));
         });
     });
 
@@ -8379,7 +8326,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
       event.preventDefault();
       event.stopPropagation();
       if (button.dataset.removeAssignmentBusy === '1') return;
-      if (!confirm(t('Remove this assignment?'))) return;
+      if (!confirm('Remove this assignment?')) return;
 
       var assignmentId = parseInt(button.getAttribute('data-assignment-id') || '0', 10);
       var orderId = parseInt(button.getAttribute('data-custom-order-id') || '0', 10);
@@ -8391,7 +8338,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
       var formData = new FormData();
       formData.append('assignment_id', String(assignmentId));
       formData.append('custom_order_id', String(orderId));
-      customOrderFetch('scripts/custom_orders/remove_order_assignment.php', {
+      fetch('scripts/custom_orders/remove_order_assignment.php', {
         method: 'POST',
         headers: { 'X-Requested-With': 'XMLHttpRequest' },
         body: formData
@@ -8402,9 +8349,9 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
             try {
               payload = JSON.parse(rawBody);
             } catch (parseError) {
-              throw new Error(String(rawBody || t('Invalid server response')).trim().substring(0, 400));
+              throw new Error(String(rawBody || 'Invalid server response').trim().substring(0, 400));
             }
-            if (!response.ok || !payload.ok) throw new Error(payload.message || t('Assignment could not be removed.'));
+            if (!response.ok || !payload.ok) throw new Error(payload.message || 'Assignment could not be removed.');
             return payload;
           });
         })
@@ -8419,7 +8366,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
         .catch(function (error) {
           button.dataset.removeAssignmentBusy = '0';
           button.disabled = false;
-          alert(translateMessage(error && error.message ? error.message : String(error)));
+          alert(error && error.message ? error.message : String(error));
         });
     });
 
@@ -8476,7 +8423,7 @@ if (!$customOrdersDetailRequest && !$customOrdersFullPageDetail) {
           row.hidden = expanded;
         });
         activityToggle.setAttribute('aria-expanded', expanded ? 'false' : 'true');
-        activityToggle.textContent = expanded ? t('Show more') : t('Show less');
+        activityToggle.textContent = expanded ? 'Show more' : 'Show less';
       });
     });
 

@@ -7,18 +7,14 @@ const source = fs.readFileSync(path.join(__dirname, '../includes/custom_orders.p
 const start = source.indexOf('    function customOrderHeaderSnapshot(form) {');
 const end = source.indexOf('    function initializeCustomOfficialNumberModal()', start);
 assert.ok(start >= 0 && end > start);
-const translatorStart = source.indexOf('    function t(text, values) {');
-const translatorEnd = source.indexOf('    function translateMessage(text) {', translatorStart);
-assert.ok(translatorStart >= 0 && translatorEnd > translatorStart);
-const code = source.slice(translatorStart, translatorEnd) + source.slice(start, end);
-const slovak = JSON.parse(fs.readFileSync(path.join(__dirname, '../scripts/custom_orders/locales/sk.json'), 'utf8'));
+const code = source.slice(start, end);
 
 function fixture({missing = [], total = '100', answer = true, lang = 'en'} = {}) {
   const alerts = [];
   const confirmations = [];
   const header = {dataset: {}, values: [['shipping_email', 'old@example.test'], ['shipping_phone', '+421900000001']]};
   const context = {
-    translations: lang === 'sk' ? slovak : {},
+    customOrdersHelpLang: lang,
     FormData: class {constructor(form) {this.values = form.values;} entries() {return this.values[Symbol.iterator]();}},
     document: {getElementById(id) {assert.equal(id, 'custom-twin-header-form-123'); return header;}},
     window: {alert(text) {alerts.push(text);}, confirm(text) {confirmations.push(text); return answer;}}

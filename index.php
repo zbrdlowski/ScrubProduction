@@ -25,7 +25,6 @@ require_once 'includes/employee_language.php';
 require_once 'includes/profile_i18n.php';
 require_once 'scripts/kanban/i18n.php';
 require_once 'scripts/product_builder/i18n.php';
-require_once 'scripts/custom_orders/i18n.php';
 
 if (empty($_GET['page'])) {
   header('Location: index.php?page=profile');
@@ -52,8 +51,6 @@ if (in_array($_GET['page'], ['profile', 'personal_attendance_detail'], true)) {
   $pageLocale = kb_language();
 } elseif ($isProductPage) {
   $pageLocale = $productPageLocale;
-} elseif ($_GET['page'] === 'custom_orders') {
-  $pageLocale = employeePageLocale($appUserLanguage, co_locale_override($_GET['help_lang'] ?? null));
 }
 
 // Page title mapping - user-friendly names for breadcrumb
@@ -103,7 +100,7 @@ $pageLabels = [
   'staff_attendance_detail' => 'Staff Attendance Detail',
   'orders_dashboard' => 'Orders Dashboard',
   'year_to_year_statistics' => 'Year to Year Statistics',
-  'custom_orders' => co_t('Custom Orders', [], $_GET['page'] === 'custom_orders' ? $pageLocale : 'en'),
+  'custom_orders' => 'Custom Orders',
   'cleanup' => 'Cleanup',
   'warehouse_fiscal_rollover' => 'Fiškálna uzávierka skladu',
   'holidays' => 'Dovolenky',
