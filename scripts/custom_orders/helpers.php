@@ -7,6 +7,7 @@ require_once dirname(__DIR__, 2) . '/includes/orders_plastics_gate_helpers.php';
 require_once dirname(__DIR__) . '/orders/department_config.php';
 require_once __DIR__ . '/export_lock.php';
 require_once __DIR__ . '/status_automation.php';
+require_once __DIR__ . '/i18n.php';
 
 function customOrdersFlash(string $type, string $message, array $meta = []): void
 {
@@ -1073,8 +1074,9 @@ function customOrdersActivityPayload(array $activity): array
   return is_array($decoded) ? $decoded : [];
 }
 
-function customOrdersActivityDetail(array $activity): string
+function customOrdersActivityDetail(array $activity, ?callable $translate = null): string
 {
+  $translate ??= static fn(string $text): string => $text;
   $payload = customOrdersActivityPayload($activity);
   $action = strtolower(trim((string) ($activity['action'] ?? '')));
   $note = trim((string) ($activity['note'] ?? ''));
@@ -1085,7 +1087,10 @@ function customOrdersActivityDetail(array $activity): string
       $label = trim((string) ($change['label'] ?? $change['field'] ?? 'Change'));
       $from = trim((string) ($change['from'] ?? 'empty'));
       $to = trim((string) ($change['to'] ?? 'empty'));
-      $parts[] = $label . ': ' . $from . ' -> ' . $to;
+      $field = (string) ($change['field'] ?? '');
+      if (in_array($field, ['dead_order_flag', 'is_upsell'], true) || $from === 'empty') $from = $translate($from);
+      if (in_array($field, ['dead_order_flag', 'is_upsell'], true) || $to === 'empty') $to = $translate($to);
+      $parts[] = $translate($label) . ': ' . $from . ' -> ' . $to;
     }
     if ($parts) {
       return implode(' | ', $parts);
@@ -1095,19 +1100,19 @@ function customOrdersActivityDetail(array $activity): string
   if ($action === 'item_added' || $action === 'item_updated') {
     $parts = [];
     if (!empty($payload['title'])) {
-      $parts[] = 'Title: ' . trim((string) $payload['title']);
+      $parts[] = $translate('Title') . ': ' . trim((string) $payload['title']);
     }
     if (!empty($payload['item_type_code'])) {
-      $parts[] = 'Type: ' . trim((string) $payload['item_type_code']);
+      $parts[] = $translate('Type') . ': ' . trim((string) $payload['item_type_code']);
     }
     if (isset($payload['qty'])) {
-      $parts[] = 'Qty: ' . (int) $payload['qty'];
+      $parts[] = $translate('Qty') . ': ' . (int) $payload['qty'];
     }
     if (isset($payload['unit_price'])) {
-      $parts[] = 'Price: ' . number_format((float) $payload['unit_price'], 2, '.', '');
+      $parts[] = $translate('Price') . ': ' . number_format((float) $payload['unit_price'], 2, '.', '');
     }
     if (!empty($payload['category_info'])) {
-      $parts[] = 'Category: ' . trim((string) $payload['category_info']);
+      $parts[] = $translate('Category') . ': ' . trim((string) $payload['category_info']);
     }
     if ($parts) {
       return implode(' | ', $parts);
@@ -1115,7 +1120,7 @@ function customOrdersActivityDetail(array $activity): string
   }
 
   if ($action === 'item_deleted' && !empty($payload['title'])) {
-    return 'Deleted: ' . trim((string) $payload['title']);
+    return $translate('Deleted') . ': ' . trim((string) $payload['title']);
   }
 
   if ($action === 'payment_added') {
@@ -1127,7 +1132,7 @@ function customOrdersActivityDetail(array $activity): string
       $parts[] = number_format((float) $payload['amount'], 2, '.', '') . ' ' . trim((string) ($payload['currency'] ?? ''));
     }
     if (!empty($payload['invoice_number'])) {
-      $parts[] = 'Invoice: ' . trim((string) $payload['invoice_number']);
+      $parts[] = $translate('Invoice') . ': ' . trim((string) $payload['invoice_number']);
     }
     if (!empty($payload['note'])) {
       $parts[] = trim((string) $payload['note']);
@@ -1146,21 +1151,21 @@ function customOrdersActivityDetail(array $activity): string
       $parts[] = number_format((float) $payload['amount'], 2, '.', '') . ' ' . trim((string) ($payload['currency'] ?? ''));
     }
     if (!empty($payload['invoice_number'])) {
-      $parts[] = 'Invoice: ' . trim((string) $payload['invoice_number']);
+      $parts[] = $translate('Invoice') . ': ' . trim((string) $payload['invoice_number']);
     }
     if (!empty($payload['note'])) {
       $parts[] = trim((string) $payload['note']);
     }
-    return $parts ? ('Updated payment: ' . implode(' | ', array_filter($parts))) : 'Payment updated';
+    return $parts ? ($translate('Updated payment') . ': ' . implode(' | ', array_filter($parts))) : $translate('Payment updated');
   }
 
   if ($action === 'payment_deleted' && isset($payload['amount'])) {
-    return 'Deleted payment: ' . number_format((float) $payload['amount'], 2, '.', '') . ' ' . trim((string) ($payload['currency'] ?? ''));
+    return $translate('Deleted payment') . ': ' . number_format((float) $payload['amount'], 2, '.', '') . ' ' . trim((string) ($payload['currency'] ?? ''));
   }
   if ($action === 'followup_added') {
     $parts = [];
     if (!empty($payload['channel'])) {
-      $parts[] = 'Channel: ' . trim((string) $payload['channel']);
+      $parts[] = $translate('Channel') . ': ' . trim((string) $payload['channel']);
     }
     if (!empty($payload['note'])) {
       $parts[] = trim((string) $payload['note']);
@@ -1175,10 +1180,10 @@ function customOrdersActivityDetail(array $activity): string
   }
 
   if ($action === 'exported' && !empty($payload['production_order_id'])) {
-    return 'Production order #' . (int) $payload['production_order_id'];
+    return $translate('Production order') . ' #' . (int) $payload['production_order_id'];
   }
 
-  return $note !== '' ? $note : '-';
+  return $note !== '' ? $translate($note) : '-';
 }
 
 function customOrdersCreateSkeleton(mysqli $conn, int $userId): int
@@ -2079,14 +2084,14 @@ function customOrdersRenderOrderAssignmentHtml(array $row, int $orderId, bool $c
     $canManageAssignments = function_exists('auth_can') && auth_can('custom_orders.manage');
     $name = trim((string) ($assignment['employee_name'] ?? ''));
     $photo = trim((string) ($assignment['employee_photo'] ?? ''));
-    $title = $name !== '' ? $name : 'Assigned';
+    $title = $name !== '' ? $name : co_t('Assigned');
     $initials = customOrdersEmployeeInitials($name);
     $assignmentId = (int) ($assignment['assignment_id'] ?? 0);
     $employeeId = (int) ($assignment['employee_id'] ?? 0);
     $mineClass = (int) ($assignment['employee_id'] ?? 0) === $currentUserId ? ' is-mine' : '';
     $canRemove = $assignmentId > 0 && ($canManageAssignments || $employeeId === $currentUserId);
     $removeButton = $canRemove
-      ? '<button type="button" class="custom-order-remove-assignment-btn" data-assignment-id="' . $assignmentId . '" data-custom-order-id="' . (int) $orderId . '" title="' . htmlspecialchars($employeeId === $currentUserId ? 'Remove my assignment' : 'Remove assignment', ENT_QUOTES, 'UTF-8') . '"' . $exportDisabled . '>&times;</button>'
+      ? '<button type="button" class="custom-order-remove-assignment-btn" data-assignment-id="' . $assignmentId . '" data-custom-order-id="' . (int) $orderId . '" title="' . co_e($employeeId === $currentUserId ? 'Remove my assignment' : 'Remove assignment') . '"' . $exportDisabled . '>&times;</button>'
       : '';
 
     if ($photo !== '') {
@@ -2097,10 +2102,10 @@ function customOrdersRenderOrderAssignmentHtml(array $row, int $orderId, bool $c
   }
 
   if ($canTake && $orderId > 0) {
-    return '<button type="button" class="btn btn-xs btn-success custom-order-take-btn" data-action="scripts/custom_orders/take_order.php" data-custom-order-id="' . (int) $orderId . '" title="Take this custom order"' . $exportDisabled . '>Take</button>';
+    return '<button type="button" class="btn btn-xs btn-success custom-order-take-btn" data-action="scripts/custom_orders/take_order.php" data-custom-order-id="' . (int) $orderId . '" title="' . co_e('Take this custom order') . '"' . $exportDisabled . '>' . co_e('Take') . '</button>';
   }
 
-  return '<span class="text-muted" title="Open custom order">-</span>';
+  return '<span class="text-muted" title="' . co_e('Open custom order') . '">-</span>';
 }
 
 function customOrdersComputeSummary(array $order): array
